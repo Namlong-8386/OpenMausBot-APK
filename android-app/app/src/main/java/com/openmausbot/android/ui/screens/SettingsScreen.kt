@@ -1,7 +1,5 @@
 package com.openmausbot.android.ui.screens
 
-import android.os.Build
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,28 +9,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,16 +43,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.openmausbot.android.data.OpenMausFeaturesStore
 import com.openmausbot.android.data.ProviderConfig
 import com.openmausbot.android.data.ShellMode
-import com.openmausbot.android.shell.PtyNative
 import com.openmausbot.android.terminal.BootstrapState
 import com.openmausbot.android.terminal.TerminalController
-import com.openmausbot.android.ui.theme.MausAmber
-import com.openmausbot.android.ui.theme.MausEmerald
-import com.openmausbot.android.ui.theme.MonoTextStyle
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -62,96 +57,128 @@ fun SettingsScreen(
     providers: List<ProviderConfig>,
     defaultShellMode: ShellMode,
     terminalController: TerminalController,
+    features: OpenMausFeaturesStore,
+    isDarkTheme: Boolean,
+    onToggleSkin: (Boolean) -> Unit,
     onSaveProvider: (ProviderConfig) -> Unit,
-    onChangeDefaultShellMode: (ShellMode) -> Unit,
-    modifier: Modifier = Modifier
+    onChangeDefaultShellMode: (ShellMode) -> Unit
 ) {
-    val bootstrapState by terminalController.bootstrapState.collectAsState()
     val scope = rememberCoroutineScope()
+    var editingProvider by remember { mutableStateOf<ProviderConfig?>(null) }
+    val bootstrapState by terminalController.bootstrapState.collectAsState()
+    val featuresVersion by features.version.collectAsState()
 
-    Column(modifier = modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text("Cài đặt & API Keys", fontWeight = FontWeight.Bold) },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surface
-            )
-        )
+    var aboutMeDraft by remember(featuresVersion) { mutableStateOf(features.getAboutMe()) }
+    var newRulePrefix by remember { mutableStateOf("") }
+    val allowRules = remember(featuresVersion) { features.getAlwaysAllowRules() }
+    val usageSummary = remember(featuresVersion) { features.getUsageSummary() }
 
+    Scaffold(
+        topBar = {
+            TopAppBar(title = { Text("Cài đặt OpenMausBot", fontWeight = FontWeight.Bold) })
+        }
+    ) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(14.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Giao diện OpenMausBot", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (isDarkTheme) "Midnight (Tối #121212)" else "Daylight (Sáng)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(checked = isDarkTheme, onCheckedChange = onToggleSkin)
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
+                        Text("About Me (Hồ sơ chủ nhân)", fontWeight = FontWeight.SemiBold)
                         Text(
-                            text = "Môi trường Shell Native (AntiGem / Termux)",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = buildString {
-                                appendLine("Android : ${Build.VERSION.RELEASE} (ABI: ${terminalController.bootstrap.detectTermuxArch()})")
-                                appendLine("PTY     : ${if (PtyNative.isLoaded) "Native /dev/ptmx (16KB ELF)" else "Fallback Pipe"}")
-                                appendLine("Bootstrap: ${if (terminalController.bootstrap.isBootstrapInstalled()) "Đã cài đặt" else "Chưa cài (/system/bin/sh)"}")
-                                appendLine("Node.js : ${if (terminalController.bootstrap.isNodeInstalled()) "Đã cài" else "Chưa cài (pkg install nodejs)"}")
-                                append("Workspace: ${terminalController.bootstrap.workspaceDir.absolutePath}")
-                            },
-                            style = MonoTextStyle,
+                            "Tự động nạp vào system prompt để mọi Agent hiểu bạn là ai.",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Button(
-                            onClick = { scope.launch { terminalController.installBootstrap() } },
-                            enabled = bootstrapState !is BootstrapState.Installing,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                when (val s = bootstrapState) {
-                                    is BootstrapState.Installing -> s.status
-                                    is BootstrapState.Installed -> "Cài lại Termux Bootstrap"
-                                    else -> "Tải & Cài Termux Bootstrap (1 chạm)"
-                                }
-                            )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = aboutMeDraft,
+                            onValueChange = { aboutMeDraft = it },
+                            placeholder = { Text("VD: Tên tôi là..., thích trả lời ngắn gọn...") },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 2,
+                            maxLines = 4
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Button(onClick = { features.setAboutMe(aboutMeDraft.trim()) }) {
+                                Text("Lưu About Me")
+                            }
                         }
                     }
                 }
             }
 
             item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
+                        Text("Thống kê sử dụng AI (Usage)", fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Chế độ duyệt lệnh Shell mặc định cho AI",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "ASK: hiện thẻ Duyệt/Từ chối trong khung chat • AUTO: AI chạy thẳng • OFF: tắt shell",
-                            style = MaterialTheme.typography.labelMedium,
+                            "Tổng lượt gọi: ${usageSummary.totalRequests} • Prompt: ${usageSummary.totalPromptTokens} tokens • Trả lời: ${usageSummary.totalCompletionTokens} tokens",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("Quyền chạy Shell mặc định cho AI", fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ShellMode.entries.forEach { mode ->
                                 FilterChip(
                                     selected = defaultShellMode == mode,
                                     onClick = { onChangeDefaultShellMode(mode) },
-                                    label = { Text(mode.name) }
+                                    label = {
+                                        Text(
+                                            when (mode) {
+                                                ShellMode.AUTO -> "Tự động"
+                                                ShellMode.ASK -> "Hỏi duyệt"
+                                                ShellMode.OFF -> "Tắt"
+                                            }
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -160,133 +187,211 @@ fun SettingsScreen(
             }
 
             item {
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("Always-Allow Shell Rules", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Lệnh bắt đầu bằng tiền tố này sẽ chạy ngay không cần hỏi duyệt.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = newRulePrefix,
+                                onValueChange = { newRulePrefix = it },
+                                placeholder = { Text("VD: ls, git status, pwd") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = {
+                                    if (newRulePrefix.isNotBlank()) {
+                                        features.addAlwaysAllowRule(newRulePrefix.trim())
+                                        newRulePrefix = ""
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "Thêm rule")
+                            }
+                        }
+                        allowRules.forEach { rule ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    rule.commandPrefix,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { features.deleteAlwaysAllowRule(rule.id) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Xóa rule")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                val bs = bootstrapState
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Môi trường Linux / Termux Bootstrap", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = when (bs) {
+                                    is BootstrapState.Installed -> "Đã cài đặt sẵn sàng (${terminalController.bootstrap.detectTermuxArch()})"
+                                    is BootstrapState.Installing -> bs.status
+                                    is BootstrapState.Error -> "Lỗi: ${bs.message}"
+                                    is BootstrapState.NotInstalled -> "Chưa cài • bấm nút bên cạnh để cài 1 chạm"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (bs !is BootstrapState.Installed) {
+                            Button(
+                                onClick = { scope.launch { terminalController.installBootstrap() } },
+                                enabled = bs !is BootstrapState.Installing
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = null)
+                                Text(" Cài")
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
                 Text(
-                    text = "Nhà cung cấp LLM & API Keys",
+                    "Nhà cung cấp AI & API Key",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary
+                    fontWeight = FontWeight.Bold
                 )
             }
 
-            items(providers, key = { it.id }) { provider ->
-                ProviderConfigCard(provider = provider, onSave = onSaveProvider)
+            items(providers, key = { it.id }) { p ->
+                Card(
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Key,
+                            contentDescription = null,
+                            tint = if (p.apiKey.isNotBlank()) MaterialTheme.colorScheme.secondary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            Text(p.name, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "${p.defaultModel} • " +
+                                    if (p.apiKey.isNotBlank()) "Đã nhập key" else "Chưa có key",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = { editingProvider = p }) {
+                            Text("Cấu hình")
+                        }
+                    }
+                }
             }
         }
+    }
+
+    editingProvider?.let { p ->
+        ProviderEditDialog(
+            provider = p,
+            onDismiss = { editingProvider = null },
+            onSave = { updated ->
+                onSaveProvider(updated)
+                editingProvider = null
+            }
+        )
     }
 }
 
 @Composable
-private fun ProviderConfigCard(
+private fun ProviderEditDialog(
     provider: ProviderConfig,
+    onDismiss: () -> Unit,
     onSave: (ProviderConfig) -> Unit
 ) {
-    var apiKey by remember(provider.id, provider.apiKey) { mutableStateOf(provider.apiKey) }
-    var baseUrl by remember(provider.id, provider.baseUrl) { mutableStateOf(provider.baseUrl) }
-    var defaultModel by remember(provider.id, provider.defaultModel) { mutableStateOf(provider.defaultModel) }
-    var showKey by remember { mutableStateOf(false) }
-    var savedToast by remember { mutableStateOf(false) }
+    var apiKey by remember { mutableStateOf(provider.apiKey) }
+    var baseUrl by remember { mutableStateOf(provider.baseUrl) }
+    var defaultModel by remember { mutableStateOf(provider.defaultModel) }
 
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Key,
-                    contentDescription = null,
-                    tint = if (apiKey.isNotBlank()) MausEmerald else MausAmber,
-                    modifier = Modifier.size(18.dp)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Cấu hình ${provider.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    label = { Text("API Key") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "${provider.name} (${provider.type.name})",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f)
+                OutlinedTextField(
+                    value = defaultModel,
+                    onValueChange = { defaultModel = it },
+                    label = { Text("Model mặc định") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Text(
-                    text = if (apiKey.isNotBlank()) "Đã nhập key" else "Chưa có key",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (apiKey.isNotBlank()) MausEmerald else MausAmber
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it },
+                    label = { Text("Base URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
-
-            OutlinedTextField(
-                value = apiKey,
-                onValueChange = {
-                    apiKey = it
-                    savedToast = false
-                },
-                label = { Text("API Key") },
-                singleLine = true,
-                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    IconButton(onClick = { showKey = !showKey }) {
-                        Icon(
-                            if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = "Hiện/ẩn API Key"
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onSave(
+                        provider.copy(
+                            apiKey = apiKey.trim(),
+                            baseUrl = baseUrl.trim(),
+                            defaultModel = defaultModel.trim()
                         )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = defaultModel,
-                onValueChange = {
-                    defaultModel = it
-                    savedToast = false
-                },
-                label = { Text("Model mặc định") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = baseUrl,
-                onValueChange = {
-                    baseUrl = it
-                    savedToast = false
-                },
-                label = { Text("Base URL") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (savedToast) {
-                    Text(
-                        text = "Đã lưu!",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MausEmerald,
-                        modifier = Modifier.padding(end = 10.dp)
                     )
                 }
-                Button(
-                    onClick = {
-                        onSave(
-                            provider.copy(
-                                apiKey = apiKey.trim(),
-                                baseUrl = baseUrl.trim(),
-                                defaultModel = defaultModel.trim()
-                            )
-                        )
-                        savedToast = true
-                    }
-                ) {
-                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Lưu cấu hình")
-                }
-            }
+            ) { Text("Lưu") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Hủy") }
         }
-    }
+    )
 }

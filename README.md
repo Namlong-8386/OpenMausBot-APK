@@ -1,39 +1,37 @@
-# OpenMausBot Native Android (v2.0.0)
+# OpenMausBot Android (v3.0.0 — 100% Giao diện & Mã nguồn gốc + Terminal PTY)
 
-Ứng dụng **Android native 100%** được viết hoàn toàn bằng **Kotlin + Jetpack Compose (Material 3) + SQLite + OkHttp SSE + Terminal PTY/Termux native** — **không WebView, không cần Node server hay máy tính đi kèm**. Cài file `.apk` lên điện thoại Android, nhập API key là có thể chạy đội nhóm AI Agent và cho AI thực thi lệnh shell trực tiếp trên thiết bị.
+Ứng dụng Android đóng gói **100% mã nguồn, ảnh, icon, mascot và giao diện gốc của OpenMausBot**, tự động khởi chạy **server OpenMausBot thật ngay trên điện thoại** (không cần máy tính ngoài) bằng **Termux Bootstrap + Node.js native** (kiến trúc AntiGem), kết hợp **Terminal PTY ANSI native** và cầu nối **AI Shell Bridge** cho mọi AI Agent thực thi lệnh shell trực tiếp trên Android.
 
 ---
 
-## 1. Tính năng nổi bật (v2.0.0 Native)
+## 1. Kiến trúc & Tính năng chính (v3.0.0)
 
-- **100% Native Jetpack Compose (Material 3):** Giao diện mượt mà, nhẹ (~8–12 MB), hỗ trợ Dark/Light theme với 4 màn hình chính: **Agents**, **Chat**, **Terminal**, **Settings**.
-- **Đa AI Agent & Phòng chat nhóm:** Tạo nhiều trợ lý với vai trò, system prompt, model và quyền shell riêng; hỗ trợ chat 1:1 lẫn phòng chat nhiều AI phối hợp, lưu trữ cục bộ bằng **SQLite**.
-- **Gọi thẳng LLM API (SSE Streaming):** Hỗ trợ trực tiếp **Grok (xAI)**, **OpenAI**, **Anthropic (Claude)**, **DeepSeek**, **OpenRouter**, **Ollama** và endpoint tương thích OpenAI tùy chỉnh.
-- **Terminal PTY & Termux Bootstrap kiểu AntiGem (không cần root/proot):**
-  - Đặt `applicationId = ai.mausbot` (đúng 10 ký tự) + `targetSdk = 28` để tự tải Termux bootstrap và vá trực tiếp từng byte `com.termux` → `ai.mausbot`, chạy thẳng các ELF binary (`bash`, `git`, `python`, `node`...) tốc độ native.
-  - Bộ mô phỏng **ANSI/VT100 có màu**, đa tab PTY, thư viện native `libopenmaus_pty.so` (`arm64-v8a`, `armeabi-v7a`, `x86_64`) và thanh phím tắt `ESC`, `TAB`, `CTRL`, `ALT`, `↑`, `↓`, `←`, `→`.
-- **AI Shell Execution in-process + Thẻ duyệt lệnh:** AI gọi thẳng `NativeShellExecutor` ngay trong tiến trình app (không cần HTTP server trung gian), hiển thị thẻ **Duyệt / Từ chối** lệnh cùng `stdout/stderr` trực tiếp trong khung chat (hoặc bật chế độ `AUTO` / `OFF` tùy từng Agent).
+- **100% Giao diện, Ảnh & Tính năng gốc OpenMausBot:**
+  - Dùng nguyên bản icon (`app-icon-512.png`), mascot (`mausbot-steel`) và bundle frontend + server chính thức từ OpenMausBot.
+  - Đầy đủ mọi tính năng gốc: đa Agent, phòng chat nhóm, nhiều luồng chat (multi-thread), Memory, Tasks, Skills, Routines, đính kèm ảnh/file native, skin Midnight/Daylight.
+- **Tự chạy Server OpenMausBot trên điện thoại (không cần PC):**
+  - Lần đầu mở app tự giải nén bundle gốc, tải Termux Bootstrap + vá trực tiếp từng byte `com.termux` → `ai.mausbot` (`applicationId` đúng 10 ký tự + `targetSdk = 28`, không cần root hay `proot`), tự cài Node.js và khởi chạy server tại `http://127.0.0.1:8799`.
+- **Terminal PTY ANSI Native + AI Shell Bridge:**
+  - Cầu nối loopback nội bộ `http://127.0.0.1:18799` (bảo vệ bằng token theo phiên) gắn với MCP server `android-shell-mcp` giúp mọi AI trong OpenMausBot gọi trực tiếp lệnh shell, PTY và thao tác file trên Android.
+  - Màn hình **Terminal PTY** thuần Kotlin/Compose hỗ trợ màu ANSI/VT100 (16/256/TrueColor), đa tab PTY trên thư viện native `libopenmaus_pty.so` (`arm64-v8a`, `armeabi-v7a`, `x86_64`) và thanh phím tắt `ESC/TAB/CTRL/ALT/↑↓←→`.
 
 ---
 
 ## 2. Yêu cầu hệ thống
 
-- Điện thoại Android **7.0 (API 24)** trở lên (khuyến nghị Android 10–15, hỗ trợ `arm64-v8a`, `armeabi-v7a`, `x86_64`).
-- Dung lượng trống ~50 MB cho app (và ~300–500 MB nếu tải thêm gói Termux Bootstrap).
+- Điện thoại Android **7.0 (API 24)** trở lên (khuyến nghị Android 10–15, kiến trúc `arm64-v8a`).
+- Dung lượng trống tối thiểu **500 MB** để giải nén Termux Bootstrap + Node.js và dữ liệu OpenMausBot.
 
 ---
 
-## 3. Hướng dẫn cài đặt & sử dụng nhanh
+## 3. Hướng dẫn cài đặt & sử dụng
 
-1. Tải file `OpenMausBot-v2.0.0-release.apk` từ trang **Releases** của kho GitHub này.
+1. Tải file `OpenMausBot-v3.0.0-release.apk` từ mục **Releases** trên GitHub.
 2. Cài đặt file `.apk` trên máy Android (bật *Cho phép cài từ nguồn này* nếu được hỏi).
-3. Mở app và vào tab **Settings**:
-   - Chọn nhà cung cấp AI (Grok, OpenAI, Anthropic, DeepSeek, OpenRouter, Ollama...) và nhập **API Key**.
-   - Chọn chế độ duyệt lệnh Shell mặc định (`ASK` – hỏi trước khi chạy, `AUTO` – tự chạy, hoặc `OFF`).
-4. Vào tab **Terminal**:
-   - Dùng ngay shell hệ thống hoặc bấm nút **Cài Termux Bootstrap** (1 chạm) để có đủ môi trường Linux (`bash`, `pkg`, `git`, `python`, `nodejs`...).
-5. Vào tab **Agents → Chat**:
-   - Chọn một Agent hoặc phòng chat nhóm sẵn có, nhắn yêu cầu cần chạy lệnh/xử lý file và bấm **Duyệt** ngay trên thẻ lệnh trong khung chat.
+3. Mở ứng dụng lần đầu:
+   - Cấp quyền **Thông báo** và **Bỏ qua tối ưu hóa pin** để server cục bộ và Terminal chạy nền ổn định.
+   - Đợi màn hình khởi động hoàn tất quá trình tải Termux Bootstrap, cài Node.js và bật server cục bộ `127.0.0.1:8799` (chỉ cần chờ ở lần đầu tiên).
+4. Sử dụng toàn bộ giao diện **OpenMausBot bản gốc** ngay trên điện thoại và chuyển nhanh sang tab **Terminal** bất cứ lúc nào để gõ lệnh Linux trực tiếp hoặc xem tiến trình AI đang chạy.
 
 ---
 
@@ -41,13 +39,13 @@
 
 | Quyền | Mục đích |
 |---|---|
-| `INTERNET`, `ACCESS_NETWORK_STATE` | Gọi thẳng API LLM và tải gói Termux bootstrap. |
-| `FOREGROUND_SERVICE` (`specialUse`), `WAKE_LOCK`, `POST_NOTIFICATIONS` | Giữ các phiên Terminal PTY và tác vụ AI chạy nền ổn định. |
-| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Tránh bị Android đóng đột ngột khi AI đang chạy lệnh dài. |
-| `READ/WRITE_EXTERNAL_STORAGE` (Android ≤ 12) | Truy cập tệp trong bộ nhớ máy khi cần. |
-| `${applicationId}.permission.RUN_COMMAND` (`signature`) | Khóa nội bộ: ngăn ứng dụng bên ngoài gọi vào dịch vụ shell. |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | Kết nối API LLM, tải gói Termux/Node.js và giao tiếp loopback `127.0.0.1`. |
+| `FOREGROUND_SERVICE` (`specialUse`), `WAKE_LOCK`, `POST_NOTIFICATIONS` | Giữ server OpenMausBot cục bộ, Terminal PTY và AI Shell Bridge hoạt động ổn định dưới nền. |
+| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Ngăn Android tắt đột ngột server hoặc lệnh shell đang chạy. |
+| `READ_MEDIA_IMAGES`, `READ/WRITE_EXTERNAL_STORAGE` | Chọn ảnh/tệp đính kèm trong khung chat và thao tác workspace. |
+| `${applicationId}.permission.RUN_COMMAND` (`signature`) | Khóa nội bộ: chỉ chính ứng dụng mới được gọi `ShellService`. |
 
-- `android:allowBackup="false"` được bật mặc định để không sao lưu API key hay dữ liệu phiên chat lên đám mây ngoài ý muốn.
+- `android:allowBackup="false"` và `android:extractNativeLibs="true"` được bật mặc định; mọi HTTP bridge nội bộ chỉ bind trên `127.0.0.1` kèm token bảo vệ.
 
 ---
 

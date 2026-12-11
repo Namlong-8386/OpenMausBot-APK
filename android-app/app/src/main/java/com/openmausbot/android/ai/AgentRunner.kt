@@ -1,12 +1,14 @@
 package com.openmausbot.android.ai
 
 import com.openmausbot.android.data.AgentProfile
+import com.openmausbot.android.data.AttachmentItem
 import com.openmausbot.android.data.ChatMessage
 import com.openmausbot.android.data.ChatThread
 import com.openmausbot.android.data.MausDatabase
 import com.openmausbot.android.data.MemoryFact
 import com.openmausbot.android.data.OpenMausFeaturesStore
 import com.openmausbot.android.data.TaskItem
+import com.openmausbot.android.data.UsageRecord
 import com.openmausbot.android.data.PendingShellApproval
 import com.openmausbot.android.data.ShellMode
 import com.openmausbot.android.data.StreamingMessageState
@@ -55,7 +57,8 @@ class AgentRunner(
         threadId: String,
         userText: String,
         onStreamUpdate: ((StreamingMessageState) -> Unit)? = null,
-        requestApproval: (suspend (cmd: String) -> Boolean)? = null
+        requestApproval: (suspend (cmd: String) -> Boolean)? = null,
+        attachments: List<AttachmentItem> = emptyList()
     ): List<ChatMessage> = withContext(Dispatchers.IO) {
         val thread = db.getThread(threadId)
             ?: throw IllegalArgumentException("Không tìm thấy cuộc trò chuyện: $threadId")
@@ -66,8 +69,9 @@ class AgentRunner(
             senderId = "user",
             senderName = "Bạn",
             isUser = true,
-            content = userText.trim(),
-            timestamp = System.currentTimeMillis()
+            content = expandSlashSkill(userText.trim()),
+            timestamp = System.currentTimeMillis(),
+            attachments = attachments
         )
         db.insertMessage(userMsg)
 
@@ -102,6 +106,23 @@ class AgentRunner(
         }
 
         produced
+    }
+
+
+    private fun expandSlashSkill(raw: String): String {
+        if (!raw.startsWith("/")) return raw
+        val firstSpace = raw.indexOf(' ')
+        val token = (if (firstSpace > 0) raw.substring(1, firstSpace) else raw.substring(1)).trim().lowercase()
+        val rest = if (firstSpace > 0) raw.substring(firstSpace + 1).trim() else ""
+        val matched = features.getSkills(onlyEnabled = false).firstOrNull { skill ->
+            val slug = skill.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")
+            skill.id.lowercase() == token || slug == token || skill.name.lowercase() == token
+        } ?: return raw
+        return buildString {
+            append("[Skill: ${matched.name}]\n")
+            append(matched.promptTemplate)
+            if (rest.isNotEmpty()) append("\n\nYêu cầu: ").append(rest)
+        }
     }
 
     private fun selectRespondingAgents(
@@ -175,6 +196,21 @@ class AgentRunner(
                         emitStream(combined, running = true)
                     }
                 )
+
+                val promptChars = conversation.sumOf { it.content.length }
+                val completionChars = response.content.length + response.toolCalls.sumOf { it.argumentsJson.length }
+                runCatching {
+                    features.recordUsage(
+                        UsageRecord(
+                            id = "use_${UUID.randomUUID().toString().take(10)}",
+                            providerId = provider.id,
+                            model = agent.model.ifBlank { provider.defaultModel },
+                            promptTokens = (promptChars / 4).coerceAtLeast(1),
+                            completionTokens = (completionChars / 4).coerceAtLeast(1),
+                            timestamp = System.currentTimeMillis()
+                        )
+                    )
+                }
 
                 if (response.content.isNotBlank()) {
                     if (finalTextBuilder.isNotEmpty()) finalTextBuilder.append("\n\n")
@@ -295,6 +331,10 @@ class AgentRunner(
                 ShellMode.ASK -> append("\n\nBạn có tool Linux Shell/Terminal/File trên máy Android này; lệnh chạy shell/ghi file sẽ hiện thẻ để người dùng bấm Duyệt.")
                 ShellMode.OFF -> append("\n\nQuyền chạy Shell hiện đang tắt cho bạn.")
             }
+            val aboutMe = features.getAboutMe().trim()
+            if (aboutMe.isNotEmpty()) {
+                append("\n\n## Hồ sơ chủ nhân (About Me)\n").append(aboutMe)
+            }
             val memories = features.getMemories(agent.id).take(15)
             if (memories.isNotEmpty()) {
                 append("\n\n## Bộ nhớ đã lưu (Memory)\n")
@@ -311,7 +351,7 @@ class AgentRunner(
         val history = db.getMessages(thread.id, limit = 40)
         for (m in history) {
             if (m.isUser) {
-                list += LlmMessage(role = "user", content = m.content)
+                list += LlmMessage(role = "user", content = m.content, attachments = m.attachments)
             } else if (m.senderId == agent.id) {
                 list += LlmMessage(role = "assistant", content = m.content)
             } else {
@@ -366,6 +406,32 @@ class AgentRunner(
                 val items = features.getTasks()
                 val out = if (items.isEmpty()) "(chưa có task nào)" else items.joinToString("\n") { "- [${it.id}] (${it.status}) ${it.title}" }
                 return ToolCallRecord(toolCall.id, toolCall.name, toolCall.argumentsJson, out, 0, "done")
+            }
+            "web_fetch" -> {
+                val url = args.optString("url", "").trim()
+                val maxChars = args.optInt("max_chars", 10_000).coerceIn(500, 24_000)
+                if (url.isEmpty()) {
+                    return ToolCallRecord(toolCall.id, toolCall.name, toolCall.argumentsJson, "Thiếu URL.", -1, "error")
+                }
+                return try {
+                    val body = llmClient.fetchUrl(url, maxChars)
+                    ToolCallRecord(toolCall.id, toolCall.name, toolCall.argumentsJson, body.ifEmpty { "(trang trống)" }, 0, "done")
+                } catch (e: Exception) {
+                    ToolCallRecord(toolCall.id, toolCall.name, toolCall.argumentsJson, "Lỗi web_fetch: ${e.message}", -1, "error")
+                }
+            }
+            "web_search" -> {
+                val query = args.optString("query", "").trim()
+                val maxResults = args.optInt("max_results", 5).coerceIn(1, 10)
+                if (query.isEmpty()) {
+                    return ToolCallRecord(toolCall.id, toolCall.name, toolCall.argumentsJson, "Thiếu từ khóa tìm kiếm.", -1, "error")
+                }
+                return try {
+                    val res = llmClient.searchWeb(query, maxResults)
+                    ToolCallRecord(toolCall.id, toolCall.name, toolCall.argumentsJson, res, 0, "done")
+                } catch (e: Exception) {
+                    ToolCallRecord(toolCall.id, toolCall.name, toolCall.argumentsJson, "Lỗi web_search: ${e.message}", -1, "error")
+                }
             }
         }
 
@@ -498,6 +564,7 @@ class AgentRunner(
     ): Boolean {
         if (agent.shellMode == ShellMode.AUTO) return true
         if (agent.shellMode == ShellMode.OFF) return false
+        if (toolName == "shell_exec" && features.matchesAlwaysAllow(command)) return true
 
         if (externalApproval != null) {
             return externalApproval(command)
@@ -637,6 +704,30 @@ class AgentRunner(
     }
 
     private fun workspaceTools(): List<LlmToolDef> = listOf(
+        LlmToolDef(
+            name = "web_fetch",
+            description = "Fetch a public web page URL and return its readable text content.",
+            parametersSchema = JSONObject().apply {
+                put("type", "object")
+                put("properties", JSONObject().apply {
+                    put("url", JSONObject().put("type", "string").put("description", "HTTP/HTTPS URL to fetch"))
+                    put("max_chars", JSONObject().put("type", "integer").put("description", "Max characters to return (default 10000)"))
+                })
+                put("required", JSONArray().put("url"))
+            }
+        ),
+        LlmToolDef(
+            name = "web_search",
+            description = "Search the public web for up-to-date information and return top titles, URLs, and snippets.",
+            parametersSchema = JSONObject().apply {
+                put("type", "object")
+                put("properties", JSONObject().apply {
+                    put("query", JSONObject().put("type", "string").put("description", "Search query"))
+                    put("max_results", JSONObject().put("type", "integer").put("description", "Number of results (default 5)"))
+                })
+                put("required", JSONArray().put("query"))
+            }
+        ),
         LlmToolDef(
             name = "memory_save",
             description = "Save a durable fact or user preference to long-term Memory.",

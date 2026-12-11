@@ -1,5 +1,6 @@
 package com.openmausbot.android.ai
 
+import com.openmausbot.android.data.AttachmentItem
 import com.openmausbot.android.data.ProviderConfig
 import com.openmausbot.android.data.ProviderType
 import kotlinx.coroutines.CancellationException
@@ -35,7 +36,8 @@ data class LlmMessage(
     val content: String = "",
     val name: String? = null,
     val toolCallId: String? = null,
-    val toolCalls: List<LlmToolCall> = emptyList()
+    val toolCalls: List<LlmToolCall> = emptyList(),
+    val attachments: List<AttachmentItem> = emptyList()
 )
 
 data class LlmResponse(
@@ -90,7 +92,28 @@ class LlmClient(
                     put("tool_call_id", m.toolCallId ?: "")
                     put("content", m.content)
                 } else {
-                    if (m.content.isNotEmpty() || m.toolCalls.isEmpty()) {
+                    if (m.role == "user" && m.attachments.isNotEmpty()) {
+                        val parts = JSONArray()
+                        val fullText = buildString {
+                            append(m.content)
+                            m.attachments.filter { !it.isImage && !it.textPreview.isNullOrBlank() }.forEach { att ->
+                                append("\n\n--- File đính kèm: ${att.name} ---\n")
+                                append(att.textPreview!!.take(12_000))
+                            }
+                        }
+                        if (fullText.isNotEmpty()) {
+                            parts.put(JSONObject().put("type", "text").put("text", fullText))
+                        }
+                        m.attachments.filter { it.isImage && !it.base64Data.isNullOrBlank() }.forEach { img ->
+                            parts.put(
+                                JSONObject().put("type", "image_url").put(
+                                    "image_url",
+                                    JSONObject().put("url", "data:${img.mimeType};base64,${img.base64Data}")
+                                )
+                            )
+                        }
+                        put("content", parts)
+                    } else if (m.content.isNotEmpty() || m.toolCalls.isEmpty()) {
                         put("content", m.content)
                     } else {
                         put("content", JSONObject.NULL)
@@ -301,12 +324,37 @@ class LlmClient(
             when (m.role) {
                 "system" -> if (m.content.isNotBlank()) systemParts += m.content
                 "user" -> {
-                    anthropicMessages.put(
-                        JSONObject().apply {
-                            put("role", "user")
-                            put("content", m.content)
+                    if (m.attachments.isNotEmpty()) {
+                        val blocks = JSONArray()
+                        m.attachments.filter { it.isImage && !it.base64Data.isNullOrBlank() }.forEach { img ->
+                            blocks.put(JSONObject().apply {
+                                put("type", "image")
+                                put("source", JSONObject().apply {
+                                    put("type", "base64")
+                                    put("media_type", img.mimeType)
+                                    put("data", img.base64Data)
+                                })
+                            })
                         }
-                    )
+                        val fullText = buildString {
+                            append(m.content)
+                            m.attachments.filter { !it.isImage && !it.textPreview.isNullOrBlank() }.forEach { att ->
+                                append("\n\n--- File đính kèm: ${att.name} ---\n")
+                                append(att.textPreview!!.take(12_000))
+                            }
+                        }
+                        if (fullText.isNotEmpty()) {
+                            blocks.put(JSONObject().put("type", "text").put("text", fullText))
+                        }
+                        anthropicMessages.put(JSONObject().put("role", "user").put("content", blocks))
+                    } else {
+                        anthropicMessages.put(
+                            JSONObject().apply {
+                                put("role", "user")
+                                put("content", m.content)
+                            }
+                        )
+                    }
                 }
                 "assistant" -> {
                     val blocks = JSONArray()
@@ -473,6 +521,65 @@ class LlmClient(
         } catch (ce: CancellationException) {
             call.cancel()
             throw ce
+        }
+    }
+
+
+    suspend fun fetchUrl(url: String, maxChars: Int = 10_000): String = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url(url.trim())
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) OpenMausBot/2.1")
+            .get()
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw LlmException("HTTP ${resp.code} khi tải $url", resp.code)
+            }
+            val raw = resp.body?.string().orEmpty()
+            val cleaned = raw
+                .replace(Regex("(?is)<script[^>]*>.*?</script>"), " ")
+                .replace(Regex("(?is)<style[^>]*>.*?</style>"), " ")
+                .replace(Regex("(?is)<[^>]+>"), " ")
+                .replace("&nbsp;", " ")
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace(Regex("[ \\t\\r]+"), " ")
+                .replace(Regex("\n{3,}"), "\n\n")
+                .trim()
+            cleaned.take(maxChars)
+        }
+    }
+
+    suspend fun searchWeb(query: String, maxResults: Int = 5): String = withContext(Dispatchers.IO) {
+        val encoded = java.net.URLEncoder.encode(query.trim(), "UTF-8")
+        val url = "https://html.duckduckgo.com/html/?q=$encoded"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) OpenMausBot/2.1")
+            .get()
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw LlmException("HTTP ${resp.code} khi tìm kiếm web", resp.code)
+            }
+            val html = resp.body?.string().orEmpty()
+            val linkRegex = Regex("(?is)<a[^>]*class=\"result__a\"[^>]*href=\"([^\"]+)\"[^>]*>(.*?)</a>")
+            val snippetRegex = Regex("(?is)<a[^>]*class=\"result__snippet\"[^>]*>(.*?)</a>")
+            val links = linkRegex.findAll(html).toList()
+            val snippets = snippetRegex.findAll(html).toList()
+            if (links.isEmpty()) return@withContext "Không tìm thấy kết quả cho: $query"
+            buildString {
+                val count = minOf(maxResults, links.size)
+                for (i in 0 until count) {
+                    val href = links[i].groupValues[1]
+                    val title = links[i].groupValues[2].replace(Regex("<[^>]+>"), "").trim()
+                    val snippet = snippets.getOrNull(i)?.groupValues?.get(1)?.replace(Regex("<[^>]+>"), "")?.trim().orEmpty()
+                    append("${i + 1}. $title\n   URL: $href\n")
+                    if (snippet.isNotEmpty()) append("   $snippet\n")
+                }
+            }.trim()
         }
     }
 

@@ -72,7 +72,8 @@ class MausDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
                 is_user INTEGER NOT NULL,
                 content TEXT NOT NULL,
                 tool_calls_json TEXT NOT NULL,
-                timestamp INTEGER NOT NULL
+                timestamp INTEGER NOT NULL,
+                attachments_json TEXT NOT NULL DEFAULT '[]'
             )
             """.trimIndent()
         )
@@ -90,7 +91,11 @@ class MausDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Schema v1; future migrations can alter tables in place.
+        if (oldVersion < 2) {
+            runCatching {
+                db.execSQL("ALTER TABLE messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
     }
 
     private fun seedDefaults(db: SQLiteDatabase) {
@@ -427,7 +432,7 @@ class MausDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
         val list = mutableListOf<ChatMessage>()
         readableDatabase.rawQuery(
             """
-            SELECT id, thread_id, sender_id, sender_name, is_user, content, tool_calls_json, timestamp
+            SELECT id, thread_id, sender_id, sender_name, is_user, content, tool_calls_json, timestamp, attachments_json
             FROM messages
             WHERE thread_id = ?
             ORDER BY timestamp ASC
@@ -444,7 +449,8 @@ class MausDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
                     isUser = c.getInt(4) != 0,
                     content = c.getString(5),
                     toolCalls = parseToolCalls(c.getString(6)),
-                    timestamp = c.getLong(7)
+                    timestamp = c.getLong(7),
+                    attachments = parseAttachments(c.getString(8))
                 )
             }
         }
@@ -461,6 +467,7 @@ class MausDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
             put("content", msg.content)
             put("tool_calls_json", serializeToolCalls(msg.toolCalls))
             put("timestamp", msg.timestamp)
+            put("attachments_json", serializeAttachments(msg.attachments))
         }
         writableDatabase.insertWithOnConflict("messages", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
         val threadCv = ContentValues().apply { put("updated_at", msg.timestamp) }
@@ -500,6 +507,94 @@ class MausDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
     fun setSetting(key: String, value: String) {
         insertSettingInternal(writableDatabase, key, value)
         notifyChanged()
+    }
+
+
+    fun getThreadsForAgent(agentId: String): List<ChatThread> {
+        return getThreads().filter { !it.isGroup && it.agentIds.contains(agentId) }
+    }
+
+    fun createThreadForAgent(agentId: String, title: String? = null): ChatThread {
+        val agent = getAgent(agentId)
+        val count = getThreadsForAgent(agentId).size + 1
+        val threadTitle = title?.takeIf { it.isNotBlank() }
+            ?: "${agent?.name ?: "Chat"} #$count"
+        val thread = ChatThread(
+            id = "thread_${java.util.UUID.randomUUID().toString().take(8)}",
+            title = threadTitle,
+            isGroup = false,
+            agentIds = listOf(agentId),
+            updatedAt = System.currentTimeMillis()
+        )
+        upsertThread(thread)
+        return thread
+    }
+
+    fun searchMessages(query: String, threadId: String? = null, limit: Int = 50): List<ChatMessage> {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        val list = mutableListOf<ChatMessage>()
+        val like = "%$q%"
+        val (sql, args) = if (threadId.isNullOrBlank()) {
+            Pair(
+                "SELECT id, thread_id, sender_id, sender_name, is_user, content, tool_calls_json, timestamp, attachments_json FROM messages WHERE content LIKE ? OR sender_name LIKE ? ORDER BY timestamp DESC LIMIT ?",
+                arrayOf(like, like, limit.toString())
+            )
+        } else {
+            Pair(
+                "SELECT id, thread_id, sender_id, sender_name, is_user, content, tool_calls_json, timestamp, attachments_json FROM messages WHERE thread_id = ? AND (content LIKE ? OR sender_name LIKE ?) ORDER BY timestamp DESC LIMIT ?",
+                arrayOf(threadId, like, like, limit.toString())
+            )
+        }
+        readableDatabase.rawQuery(sql, args).use { c ->
+            while (c.moveToNext()) {
+                list += ChatMessage(
+                    id = c.getString(0),
+                    threadId = c.getString(1),
+                    senderId = c.getString(2),
+                    senderName = c.getString(3),
+                    isUser = c.getInt(4) != 0,
+                    content = c.getString(5),
+                    toolCalls = parseToolCalls(c.getString(6)),
+                    timestamp = c.getLong(7),
+                    attachments = parseAttachments(c.getString(8))
+                )
+            }
+        }
+        return list
+    }
+
+    private fun serializeAttachments(items: List<AttachmentItem>): String {
+        val arr = JSONArray()
+        for (a in items) {
+            arr.put(JSONObject().apply {
+                put("id", a.id)
+                put("name", a.name)
+                put("mimeType", a.mimeType)
+                put("localPath", a.localPath)
+                if (a.base64Data != null) put("base64Data", a.base64Data)
+                if (a.textPreview != null) put("textPreview", a.textPreview)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun parseAttachments(json: String?): List<AttachmentItem> {
+        if (json.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(json)
+            (0 until arr.length()).map { i ->
+                val obj = arr.getJSONObject(i)
+                AttachmentItem(
+                    id = obj.optString("id"),
+                    name = obj.optString("name"),
+                    mimeType = obj.optString("mimeType", "application/octet-stream"),
+                    localPath = obj.optString("localPath", ""),
+                    base64Data = if (obj.has("base64Data") && !obj.isNull("base64Data")) obj.optString("base64Data") else null,
+                    textPreview = if (obj.has("textPreview") && !obj.isNull("textPreview")) obj.optString("textPreview") else null
+                )
+            }
+        }.getOrDefault(emptyList())
     }
 
     // ---- JSON helpers ----
@@ -549,7 +644,7 @@ class MausDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
 
     companion object {
         private const val DB_NAME = "openmausbot_v2.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
 
         const val KEY_DEFAULT_SHELL_MODE = "default_shell_mode"
         const val KEY_WORKSPACE_DIR = "workspace_dir"

@@ -54,6 +54,17 @@ data class ToolCallRecord(
     val status: String = "pending"
 )
 
+data class AttachmentItem(
+    val id: String,
+    val name: String,
+    val mimeType: String,
+    val localPath: String = "",
+    val base64Data: String? = null,
+    val textPreview: String? = null
+) {
+    val isImage: Boolean get() = mimeType.startsWith("image/", ignoreCase = true)
+}
+
 data class ChatMessage(
     val id: String,
     val threadId: String,
@@ -62,7 +73,8 @@ data class ChatMessage(
     val isUser: Boolean,
     val content: String,
     val toolCalls: List<ToolCallRecord> = emptyList(),
-    val timestamp: Long
+    val timestamp: Long,
+    val attachments: List<AttachmentItem> = emptyList()
 )
 
 data class PendingShellApproval(

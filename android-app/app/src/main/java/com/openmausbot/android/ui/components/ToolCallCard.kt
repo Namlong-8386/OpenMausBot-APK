@@ -1,9 +1,7 @@
 package com.openmausbot.android.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,24 +9,23 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,123 +34,76 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.openmausbot.android.data.PendingShellApproval
 import com.openmausbot.android.data.ToolCallRecord
-import com.openmausbot.android.ui.theme.MausAmber
-import com.openmausbot.android.ui.theme.MausEmerald
-import com.openmausbot.android.ui.theme.MausRose
 import com.openmausbot.android.ui.theme.MonoTextStyle
-import com.openmausbot.android.ui.theme.TerminalBg
-import org.json.JSONObject
-
-private fun extractDisplayCommand(record: ToolCallRecord): String {
-    return try {
-        val obj = JSONObject(record.argsJson)
-        obj.optString("command").ifBlank {
-            obj.optString("input").ifBlank {
-                obj.optString("path").ifBlank { record.argsJson }
-            }
-        }
-    } catch (_: Throwable) {
-        record.argsJson
-    }
-}
 
 @Composable
 fun ToolCallCard(
     record: ToolCallRecord,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember(record.id) { mutableStateOf(record.output?.isNotBlank() == true) }
-    val displayCmd = remember(record.argsJson) { extractDisplayCommand(record) }
+    var expanded by remember { mutableStateOf(false) }
+    val ok = record.status != "error" && record.status != "denied" && (record.exitCode == null || record.exitCode == 0)
 
-    val (badgeText, badgeColor) = when {
-        record.status == "running" || record.status == "pending" -> "Đang chạy" to MausAmber
-        record.status == "denied" -> "Đã từ chối" to MausRose
-        record.exitCode == 0 || record.status == "done" || record.status == "ok" ->
-            "exit ${record.exitCode ?: 0}" to MausEmerald
-        else -> "exit ${record.exitCode ?: -1}" to MausRose
-    }
-
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { expanded = !expanded },
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Default.Terminal,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
+                    tint = MaterialTheme.colorScheme.primary
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = record.name,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (record.status == "running" || record.status == "pending") {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
-                        color = MausAmber
-                    )
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = badgeColor,
-                    fontWeight = FontWeight.SemiBold
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Icon(
-                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    imageVector = if (ok) Icons.Default.CheckCircle else Icons.Default.Error,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
+                    tint = if (ok) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null
                 )
             }
-
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "$ $displayCmd",
-                style = MonoTextStyle,
-                color = Color(0xFFE6EDF3),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(TerminalBg)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            )
-
-            if (expanded && !record.output.isNullOrBlank()) {
+            if (record.argsJson.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = record.argsJson.take(120),
+                    style = MonoTextStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (expanded) 10 else 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            val out = record.output.orEmpty()
+            if (expanded && out.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = record.output.take(4000),
+                    text = out.take(3000),
                     style = MonoTextStyle,
-                    color = MausEmerald,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(TerminalBg)
-                        .horizontalScroll(rememberScrollState())
+                        .background(MaterialTheme.colorScheme.background)
                         .padding(8.dp)
                 )
             }
@@ -166,70 +116,50 @@ fun ShellApprovalBanner(
     approval: PendingShellApproval,
     onApprove: () -> Unit,
     onDeny: () -> Unit,
+    onAlwaysAllow: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.5.dp, MausAmber)
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Terminal,
-                    contentDescription = null,
-                    tint = MausAmber,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "${approval.agentName} xin quyền chạy ${approval.toolName}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MausAmber
-                )
-            }
-            if (approval.summary.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = approval.summary,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.height(8.dp))
             Text(
-                text = "$ ${approval.command}",
+                text = "${approval.agentName} yêu cầu chạy lệnh Shell",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = approval.command,
                 style = MonoTextStyle,
-                color = Color(0xFFE6EDF3),
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .background(TerminalBg)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(10.dp)
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(8.dp)
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(
-                    onClick = onDeny,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MausRose)
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
+                OutlinedButton(onClick = onDeny) {
                     Text("Từ chối")
+                }
+                if (onAlwaysAllow != null) {
+                    TextButton(onClick = onAlwaysAllow) {
+                        Text("Luôn cho phép")
+                    }
                 }
                 Button(
                     onClick = onApprove,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = MausEmerald, contentColor = Color(0xFF04210B))
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
                     Text("Duyệt chạy")
                 }
             }

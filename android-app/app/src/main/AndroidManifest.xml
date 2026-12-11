@@ -5,6 +5,7 @@
         android:name="${applicationId}.permission.RUN_COMMAND"
         android:label="Run OpenMausBot shell commands"
         android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.permission.RUN_COMMAND" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -13,13 +14,17 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
     <application
         android:name=".OpenMausApp"
         android:allowBackup="false"
-        android:icon="@drawable/ic_launcher_foreground"
+        android:extractNativeLibs="true"
+        android:largeHeap="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
@@ -45,7 +50,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Interactive PTY terminal and local AI shell execution service" />
+                android:value="Interactive PTY terminal, local OpenMausBot server and AI shell execution service" />
         </service>
     </application>
 </manifest>

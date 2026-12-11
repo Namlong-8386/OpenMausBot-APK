@@ -3,9 +3,12 @@ package com.openmausbot.android.terminal
 import android.content.Context
 import com.openmausbot.android.shell.PtySession
 import com.openmausbot.android.shell.TermuxBootstrapManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -23,6 +26,23 @@ sealed class BootstrapState {
     data object Installed : BootstrapState()
     data class Error(val message: String) : BootstrapState()
 }
+
+enum class QuickPackage(
+    val id: String,
+    val label: String,
+    val pkgName: String,
+    val verifyBin: String
+) {
+    GIT("git", "Git", "git", "git"),
+    PYTHON("python", "Python", "python", "python3"),
+    NODEJS("nodejs", "Node.js", "nodejs", "node")
+}
+
+data class QuickPackageState(
+    val installed: Set<QuickPackage> = emptySet(),
+    val installing: QuickPackage? = null,
+    val statusMessage: String? = null
+)
 
 enum class ExtraKey(val label: String, val sequence: String) {
     ESC("ESC", "\u001B"),
@@ -84,8 +104,12 @@ class TerminalController(
     )
     val bootstrapState: StateFlow<BootstrapState> = _bootstrapState.asStateFlow()
 
+    private val _quickPackages = MutableStateFlow(QuickPackageState())
+    val quickPackages: StateFlow<QuickPackageState> = _quickPackages.asStateFlow()
+
     init {
         bootstrap.ensureBaseDirs()
+        refreshQuickPackages()
     }
 
     fun ensureDefaultTab(): String {
@@ -150,13 +174,14 @@ class TerminalController(
         val bootHint = if (bootstrap.isBootstrapInstalled()) {
             "\u001B[32mOpenMausBot Native Terminal\u001B[0m ($shellName • Termux ready)\r\n"
         } else {
-            "\u001B[33mOpenMausBot Native Terminal\u001B[0m ($shellName • Tap 'Install Termux' for bash/pkg/git)\r\n"
+            "\u001B[33mOpenMausBot Native Terminal\u001B[0m ($shellName • Bấm 'Cài Termux' để dùng bash/pkg/git/python/node)\r\n"
         }
         emulator.feed(bootHint)
 
         session.start()
         selectTab(id)
         publishTabs()
+        refreshQuickPackages()
         return id
     }
 
@@ -246,9 +271,91 @@ class TerminalController(
         _activeSnapshot.value = entry.emulator.snapshot()
     }
 
+    fun refreshQuickPackages() {
+        val installed = QuickPackage.entries.filterTo(LinkedHashSet()) { pkg ->
+            File(bootstrap.binDir, pkg.verifyBin).canExecute()
+        }
+        _quickPackages.value = _quickPackages.value.copy(installed = installed)
+    }
+
+    /**
+     * Quick-install a Termux toolchain package (git / python / nodejs) directly inside
+     * the active Terminal tab so the user sees live progress, or via background pkg runner.
+     */
+    fun installQuickPackageInTerminal(pkg: QuickPackage) {
+        if (!bootstrap.isBootstrapInstalled()) {
+            activeEntry()?.let { entry ->
+                entry.emulator.feed("\u001B[33m[pkg]\u001B[0m Vui lòng cài Termux Bootstrap trước khi cài ${pkg.label}.\r\n")
+                if (_activeTabId.value == entry.id) {
+                    _activeSnapshot.value = entry.emulator.snapshot()
+                }
+            }
+            return
+        }
+        ensureDefaultTab()
+        _quickPackages.value = _quickPackages.value.copy(
+            installing = pkg,
+            statusMessage = "Đang cài ${pkg.label}..."
+        )
+        sendCommand("pkg update -y && pkg install -y ${pkg.pkgName} && echo '[OK] Installed ${pkg.pkgName}'")
+    }
+
+    suspend fun installQuickPackage(pkg: QuickPackage): Boolean = withContext(Dispatchers.IO) {
+        if (!bootstrap.isBootstrapInstalled()) {
+            _quickPackages.value = _quickPackages.value.copy(
+                installing = null,
+                statusMessage = "Cần cài Termux Bootstrap trước."
+            )
+            return@withContext false
+        }
+        _quickPackages.value = _quickPackages.value.copy(
+            installing = pkg,
+            statusMessage = "Đang cài ${pkg.label}..."
+        )
+        val shell = bootstrap.resolveShellExecutable()
+        val ok = try {
+            val pb = ProcessBuilder(
+                shell,
+                "-c",
+                "DEBIAN_FRONTEND=noninteractive pkg update -y && pkg install -y ${pkg.pkgName}"
+            ).apply {
+                directory(bootstrap.workspaceDir)
+                redirectErrorStream(true)
+                environment().clear()
+                environment().putAll(bootstrap.buildEnvironment())
+            }
+            val proc = pb.start()
+            proc.inputStream.bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    activeEntry()?.let { entry ->
+                        entry.emulator.feed("\u001B[36m[pkg]\u001B[0m $line\r\n")
+                        if (_activeTabId.value == entry.id) {
+                            _activeSnapshot.value = entry.emulator.snapshot()
+                        }
+                    }
+                }
+            }
+            proc.waitFor() == 0
+        } catch (t: Throwable) {
+            activeEntry()?.let { entry ->
+                entry.emulator.feed("\u001B[31m[pkg error]\u001B[0m ${t.message}\r\n")
+                if (_activeTabId.value == entry.id) {
+                    _activeSnapshot.value = entry.emulator.snapshot()
+                }
+            }
+            false
+        }
+        refreshQuickPackages()
+        _quickPackages.value = _quickPackages.value.copy(
+            installing = null,
+            statusMessage = if (ok) "Đã cài xong ${pkg.label}" else "Cài ${pkg.label} thất bại"
+        )
+        ok
+    }
+
     suspend fun installBootstrap(onLog: ((String) -> Unit)? = null): Boolean {
         if (_bootstrapState.value is BootstrapState.Installing) return false
-        _bootstrapState.value = BootstrapState.Installing("Preparing Termux bootstrap...")
+        _bootstrapState.value = BootstrapState.Installing("Đang chuẩn bị Termux bootstrap...")
         val result = bootstrap.installBootstrap { progress ->
             _bootstrapState.value = BootstrapState.Installing(progress)
             onLog?.invoke(progress)
@@ -262,6 +369,7 @@ class TerminalController(
         return result.fold(
             onSuccess = {
                 _bootstrapState.value = BootstrapState.Installed
+                refreshQuickPackages()
                 createTab(title = "Termux")
                 true
             },
