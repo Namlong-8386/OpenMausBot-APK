@@ -1,0 +1,10 @@
+ref-antigem/
+signing/
+dist/
+*.jks
+*.keystore
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+.DS_Store

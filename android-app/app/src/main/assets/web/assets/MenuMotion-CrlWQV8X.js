@@ -1,0 +1,1 @@
+const t="animate-menu-in";function r(){return typeof document>"u"?!1:document.documentElement.dataset.reducedMotion==="true"?!0:window.matchMedia("(prefers-reduced-motion: reduce)").matches}const u={};function o(e,n="menu"){return{shown:e,closing:!1,className:e&&n==="menu"?t:"",exitProps:u}}function s(e){return{...o(e!=null,"instant"),value:e}}export{t as M,s as a,r,o as u};

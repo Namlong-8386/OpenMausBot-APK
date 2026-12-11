@@ -1,0 +1,1 @@
+import{t}from"./styles-UjVe3wpq.js";const a=/^Everyone(?: (\d+))?$/;function r(e){if(e.defaultKind!=="team")return e.name;if(e.name==="Everyone"||e.name==="Everyone Group")return t("team.defaultGroup.teamHub");const n=a.exec(e.name);return n?.[1]?`${t("team.defaultGroup.teamHub")} ${n[1]}`:e.name}export{r as g};

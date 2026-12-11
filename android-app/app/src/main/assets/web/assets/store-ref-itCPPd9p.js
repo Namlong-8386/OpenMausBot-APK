@@ -1,0 +1,1 @@
+import{r as o}from"./vendor-react-DQsF4KPt.js";import{c as r,a as n,d as u}from"./store-Diw_dL2O.js";const s=({dispatch:t,state:e})=>({dispatch:t,state:()=>e});function c(){return o.useContext(r)??s(n())}function p(){const t=o.useContext(r);if(t)return t;const e=o.use(u);return e&&s(e)}export{p as a,c as u};

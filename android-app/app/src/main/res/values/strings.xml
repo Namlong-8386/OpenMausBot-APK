@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">OpenMausBot</string>
+    <string name="tab_app">OpenMausBot</string>
+    <string name="tab_terminal">Terminal</string>
+    <string name="tab_settings">Shell &amp; Cài đặt</string>
+</resources>

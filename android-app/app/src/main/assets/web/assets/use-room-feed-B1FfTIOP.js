@@ -1,0 +1,1 @@
+import{u as n,S as s,r as t}from"./store-Diw_dL2O.js";import{u}from"./store-select-BHSRUK2V.js";function a(){return u(e=>t(e.config))}function i(e){const o=a(),r=n(s,!0);return!!e&&o&&!e.dm&&r}export{a,i as u};

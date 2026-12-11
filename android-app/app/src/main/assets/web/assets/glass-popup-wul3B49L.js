@@ -1,0 +1,1 @@
+import{i as t}from"./menu-recipe-QCbO1Zhm.js";const p=56,a=24;function o(s=t().windowChrome){return s==="mac-inset"||s==="win-caption"?p:a}function n(){return{"--glass-popup-top":`${o()}px`}}export{a as G,o as a,n as g};

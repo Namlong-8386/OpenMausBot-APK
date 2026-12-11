@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.OpenMausBot" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/omb_accent</item>
+        <item name="colorSurface">@color/omb_surface</item>
+        <item name="android:colorBackground">@color/omb_bg</item>
+        <item name="android:statusBarColor">@color/omb_bg</item>
+        <item name="android:navigationBarColor">@color/omb_surface</item>
+    </style>
+</resources>

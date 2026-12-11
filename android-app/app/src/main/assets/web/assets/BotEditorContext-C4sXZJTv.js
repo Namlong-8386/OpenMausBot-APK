@@ -1,0 +1,1 @@
+import{r as t}from"./vendor-react-DQsF4KPt.js";import{a as o}from"./api-9Cumh0qe.js";import"./store-Diw_dL2O.js";import"./styles-UjVe3wpq.js";const r=t.createContext({request:o});function n(){return t.useContext(r)}export{r as B,n as u};
