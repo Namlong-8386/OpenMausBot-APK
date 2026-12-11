@@ -8,7 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
@@ -42,6 +43,7 @@ import com.openmausbot.android.ui.screens.AgentsScreen
 import com.openmausbot.android.ui.screens.ChatScreen
 import com.openmausbot.android.ui.screens.SettingsScreen
 import com.openmausbot.android.ui.screens.TerminalScreen
+import com.openmausbot.android.ui.screens.WorkspaceScreen
 import com.openmausbot.android.ui.theme.OpenMausBotTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -49,7 +51,8 @@ import java.util.UUID
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
     AGENTS("Agents", Icons.Default.Groups),
-    CHAT("Chat", Icons.Default.Chat),
+    CHAT("Chat", Icons.AutoMirrored.Filled.Chat),
+    WORKSPACE("Workspace", Icons.Default.AutoAwesome),
     TERMINAL("Terminal", Icons.Default.Terminal),
     SETTINGS("Cài đặt", Icons.Default.Settings)
 }
@@ -71,7 +74,6 @@ class MainActivity : ComponentActivity() {
         terminalController = TerminalController(bootstrap)
         agentRunner = AgentRunner(db = db, shell = shellExecutor)
 
-        // Keep foreground shell service alive for PTY & background tasks
         try {
             ContextCompat.startForegroundService(this, Intent(this, ShellService::class.java))
         } catch (_: Throwable) {
@@ -139,7 +141,7 @@ fun OpenMausBotApp(
                         selected = selectedTabIndex == idx,
                         onClick = { selectedTabIndex = idx },
                         icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) }
+                        label = { Text(tab.label, maxLines = 1) }
                     )
                 }
             }
@@ -228,6 +230,24 @@ fun OpenMausBotApp(
                         },
                         onBackToAgents = {
                             selectedTabIndex = MainTab.AGENTS.ordinal
+                        }
+                    )
+                }
+
+                MainTab.WORKSPACE -> {
+                    WorkspaceScreen(
+                        features = agentRunner.features,
+                        agents = agents,
+                        threads = threads,
+                        onRunRoutineNow = { routine ->
+                            activeThreadId = routine.threadId
+                            selectedTabIndex = MainTab.CHAT.ordinal
+                            activeJob?.cancel()
+                            activeJob = scope.launch {
+                                runCatching {
+                                    agentRunner.runRoutineNow(routine.id)
+                                }
+                            }
                         }
                     )
                 }

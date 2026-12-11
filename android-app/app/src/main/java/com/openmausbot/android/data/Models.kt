@@ -117,3 +117,24 @@ data class RoutineItem(
     val enabled: Boolean = true,
     val lastRunAt: Long = 0L
 )
+
+data class AlwaysAllowRule(
+    val id: String,
+    val commandPrefix: String,
+    val createdAt: Long
+)
+
+data class UsageRecord(
+    val id: String,
+    val providerId: String,
+    val model: String,
+    val promptTokens: Int,
+    val completionTokens: Int,
+    val timestamp: Long
+)
+
+data class UsageSummary(
+    val totalRequests: Int,
+    val totalPromptTokens: Int,
+    val totalCompletionTokens: Int
+)
