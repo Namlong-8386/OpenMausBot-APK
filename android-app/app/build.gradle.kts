@@ -18,8 +18,8 @@ android {
         // inside app data directory on Android 10+ (AntiGem/Termux pattern).
         @Suppress("ExpiredTargetSdkVersion")
         targetSdk = 28
-        versionCode = 3
-        versionName = "2.1.0"
+        versionCode = 4
+        versionName = "3.0.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
