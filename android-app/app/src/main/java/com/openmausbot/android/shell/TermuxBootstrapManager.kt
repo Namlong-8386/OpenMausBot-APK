@@ -94,7 +94,7 @@ class TermuxBootstrapManager(private val context: Context) {
             env["LD_LIBRARY_PATH"] = libDir.absolutePath
         }
         env["OMB_WORKSPACE"] = workspaceDir.absolutePath
-        env["OMB_ANDROID_SHELL_URL"] = "http://127.0.0.1:${LocalShellHttpServer.DEFAULT_PORT}"
+        env["OMB_NATIVE_MODE"] = "1"
         env.putAll(extra)
         return env
     }

@@ -2,19 +2,18 @@
 set -euo pipefail
 
 # ==============================================================================
-# OpenMausBot Android APK Build & Sign Script
-# Hỗ trợ: build debug/release, tùy chọn build web OpenMausBot, zipalign,
-# tự tạo dev keystore (nếu chưa có) và ký/kiểm chứng APK bằng apksigner.
+# OpenMausBot Native Android v2.0 — APK Build & Sign Script
+# 100% Native Kotlin + Jetpack Compose + PTY/Termux Shell (không WebView/Node).
+# Hỗ trợ: build debug/release, zipalign (-p 4), tự tạo keystore dev nếu chưa có,
+# ký APK v1/v2/v3 bằng apksigner, verify chữ ký và xuất SHA256SUMS.txt.
 # ==============================================================================
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ANDROID_DIR="${ANDROID_DIR:-$ROOT_DIR/android-app}"
-WEB_SRC_DIR="${WEB_SRC_DIR:-/workspace/OpenMausBot}"
 OUT_DIR="${OUT_DIR:-$ROOT_DIR/dist}"
 SIGNING_DIR="${SIGNING_DIR:-$ROOT_DIR/signing}"
 
 BUILD_TYPE="release"
-BUILD_WEB=0
 SKIP_VERIFY=0
 CLEAN_BUILD=0
 
@@ -29,7 +28,6 @@ usage() {
 Cách dùng: $0 [tùy chọn]
   --release        Build bản Release đã căn chỉnh & ký APK (mặc định)
   --debug          Build bản Debug APK
-  --build-web      Build lại frontend OpenMausBot (vite build) và chép vào assets/web
   --clean          Chạy ./gradlew clean trước khi build
   --out <dir>      Thư mục xuất file APK (mặc định: $OUT_DIR)
   --skip-verify    Bỏ qua bước apksigner verify
@@ -45,7 +43,6 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --release) BUILD_TYPE="release"; shift ;;
     --debug) BUILD_TYPE="debug"; shift ;;
-    --build-web) BUILD_WEB=1; shift ;;
     --clean) CLEAN_BUILD=1; shift ;;
     --out) OUT_DIR="$2"; shift 2 ;;
     --skip-verify) SKIP_VERIFY=1; shift ;;
@@ -92,39 +89,15 @@ ZIPALIGN="$BUILD_TOOLS_DIR/zipalign"
 APKSIGNER="$BUILD_TOOLS_DIR/apksigner"
 log "Build-Tools: $(basename "$BUILD_TOOLS_DIR")"
 
-# Kiểm tra thư mục android-app
 [[ -d "$ANDROID_DIR" ]] || err "Chưa tìm thấy dự án Android tại $ANDROID_DIR."
 
-# 3. Tùy chọn build web OpenMausBot và copy vào assets/web
-if [[ "$BUILD_WEB" -eq 1 ]]; then
-  [[ -d "$WEB_SRC_DIR" ]] || err "Không tìm thấy mã nguồn web tại $WEB_SRC_DIR."
-  log "Đang build web frontend từ $WEB_SRC_DIR..."
-  (
-    cd "$WEB_SRC_DIR"
-    if command -v pnpm >/dev/null 2>&1; then
-      pnpm exec vite build
-    else
-      npx vite build
-    fi
-  )
-  ASSETS_WEB="$ANDROID_DIR/app/src/main/assets/web"
-  mkdir -p "$ASSETS_WEB"
-  rm -rf "${ASSETS_WEB:?}/"*
-  if [[ -d "$WEB_SRC_DIR/dist" ]]; then
-    cp -r "$WEB_SRC_DIR/dist/"* "$ASSETS_WEB/"
-    log "Đã sao chép bundle web vào $ASSETS_WEB"
-  else
-    err "Không tìm thấy thư mục dist/ sau khi chạy vite build."
-  fi
-fi
-
-# 4. Đảm bảo local.properties trỏ đúng sdk.dir
+# 3. Đảm bảo local.properties trỏ đúng sdk.dir
 if [[ ! -f "$ANDROID_DIR/local.properties" ]] || ! grep -q '^sdk.dir=' "$ANDROID_DIR/local.properties"; then
   echo "sdk.dir=$ANDROID_HOME" > "$ANDROID_DIR/local.properties"
   log "Đã tạo $ANDROID_DIR/local.properties"
 fi
 
-# 5. Đảm bảo có keystore cho bản release
+# 4. Đảm bảo có keystore cho bản release
 if [[ "$BUILD_TYPE" == "release" && ! -f "$KEYSTORE_PATH" ]]; then
   mkdir -p "$(dirname "$KEYSTORE_PATH")"
   log "Chưa có keystore, đang tạo keystore tự ký tại $KEYSTORE_PATH..."
@@ -137,11 +110,11 @@ if [[ "$BUILD_TYPE" == "release" && ! -f "$KEYSTORE_PATH" ]]; then
     -alias "$KEY_ALIAS" \
     -storepass "$KEYSTORE_PASS" \
     -keypass "$KEY_PASS" \
-    -dname "CN=OpenMausBot Android, OU=Mobile, O=OpenMausBot, L=HCM, ST=HCM, C=VN" \
+    -dname "CN=OpenMausBot Native Android, OU=Mobile, O=OpenMausBot, L=HCM, ST=HCM, C=VN" \
     >/dev/null 2>&1
 fi
 
-# 6. Chạy Gradle build
+# 5. Chạy Gradle build
 GRADLE_CMD="./gradlew"
 if [[ -x "$ANDROID_DIR/gradlew" ]]; then
   chmod +x "$ANDROID_DIR/gradlew"
@@ -164,7 +137,7 @@ log "Đang chạy Gradle task: $TASK ..."
   fi
 )
 
-# 7. Tìm file APK đầu ra
+# 6. Tìm file APK đầu ra
 APK_SEARCH_DIR="$ANDROID_DIR/app/build/outputs/apk/$BUILD_TYPE"
 RAW_APK="$(find "$APK_SEARCH_DIR" -maxdepth 2 -name '*.apk' | head -n 1 || true)"
 [[ -n "$RAW_APK" && -f "$RAW_APK" ]] || err "Không tìm thấy file APK trong $APK_SEARCH_DIR."
@@ -172,7 +145,7 @@ log "APK gốc từ Gradle: $RAW_APK"
 
 mkdir -p "$OUT_DIR"
 VERSION_NAME="$(grep -Eo 'versionName\s*=?\s*"[^"]+"' "$ANDROID_DIR/app/build.gradle.kts" "$ANDROID_DIR/app/build.gradle" 2>/dev/null | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)"
-VERSION_NAME="${VERSION_NAME:-1.0.0}"
+VERSION_NAME="${VERSION_NAME:-2.0.0}"
 FINAL_APK="$OUT_DIR/OpenMausBot-v${VERSION_NAME}-${BUILD_TYPE}.apk"
 
 if [[ "$BUILD_TYPE" == "release" ]]; then
@@ -196,7 +169,7 @@ else
   cp -f "$RAW_APK" "$FINAL_APK"
 fi
 
-# 8. Kiểm chứng chữ ký & xuất SHA256
+# 7. Kiểm chứng chữ ký & xuất SHA256
 if [[ "$SKIP_VERIFY" -eq 0 ]]; then
   log "Đang kiểm chứng chữ ký APK..."
   "$APKSIGNER" verify --print-certs "$FINAL_APK"

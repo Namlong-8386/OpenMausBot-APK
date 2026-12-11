@@ -1,1 +1,0 @@
-import{r as u}from"./vendor-react-DQsF4KPt.js";let e=null;const s=new Set;function f(t){e=t;for(const r of Array.from(s))r()}function i(t){const[r,o]=u.useState(null);return u.useEffect(()=>{const n=()=>{e?.botId===t&&(o(e),e=null)};return s.add(n),n(),()=>{s.delete(n)}},[t]),r}export{f,i as u};

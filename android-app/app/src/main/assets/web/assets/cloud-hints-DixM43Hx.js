@@ -1,1 +1,0 @@
-const s="cloud-welcome-done",u="unauthorized: you are no longer in this team",a=/^announcements-read-(\d{1,16})$/;function c(t){let n=null;for(const o of t){const e=Number(a.exec(o)?.[1]??NaN);Number.isSafeInteger(e)&&(n===null||e>n)&&(n=e)}return n}export{a as A,s as C,u as T,c as a};

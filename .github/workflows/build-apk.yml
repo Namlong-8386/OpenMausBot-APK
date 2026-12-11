@@ -1,4 +1,4 @@
-name: Build OpenMausBot Android APK
+name: Build OpenMausBot Native Android APK
 
 on:
   push:
@@ -42,17 +42,6 @@ jobs:
       - name: Thiết lập Gradle Cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build OpenMausBot Web Assets (nếu có thư mục web/)
-        if: hashFiles('web/package.json') != ''
-        run: |
-          npm install -g pnpm
-          cd web
-          pnpm install --frozen-lockfile || pnpm install
-          pnpm exec vite build
-          mkdir -p ../android-app/app/src/main/assets/web
-          rm -rf ../android-app/app/src/main/assets/web/*
-          cp -r dist/* ../android-app/app/src/main/assets/web/
-
       - name: Khôi phục Keystore ký Release (nếu có Secrets)
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -65,7 +54,7 @@ jobs:
             echo "Không có RELEASE_KEYSTORE_BASE64 secret — build_apk.sh sẽ tự tạo keystore dev tạm thời."
           fi
 
-      - name: Build & Ký APK
+      - name: Build & Ký Native APK
         env:
           OPENMAUSBOT_KEYSTORE: ${{ github.workspace }}/signing/openmausbot-release.jks
           OPENMAUSBOT_KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASS || 'openmausbot123' }}
@@ -79,7 +68,7 @@ jobs:
       - name: Tải APK lên GitHub Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: openmausbot-android-apk
+          name: openmausbot-native-apk
           path: |
             dist/*.apk
             dist/SHA256SUMS.txt

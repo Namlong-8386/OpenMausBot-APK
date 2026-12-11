@@ -1,1 +1,0 @@
-const i="\0general";function a(n,t){const s=n.filter(e=>!e.hidden),r=new Set(s.map(e=>e.section).filter(e=>!!e));return{names:t.filter(e=>r.has(e)),hasGeneral:s.some(e=>!e.section)}}function l(n,t){return t==="all"?!0:n?t===i?!n.section:n.section===t:!1}export{i as G,l as b,a as f};

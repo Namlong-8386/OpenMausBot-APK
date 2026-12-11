@@ -1,1 +1,0 @@
-import{t}from"./styles-UjVe3wpq.js";function c(r){return r==="computer"?t("vm.host.computer"):r}function u(r,o){return r&&o?{threadId:o}:{}}function s(r,o){const e=new URLSearchParams(o).toString();return e?`${r}${r.includes("?")?"&":"?"}${e}`:r}export{u as b,c,s as w};

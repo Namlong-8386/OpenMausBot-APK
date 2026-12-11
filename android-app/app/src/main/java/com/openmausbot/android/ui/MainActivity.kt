@@ -1,346 +1,256 @@
 package com.openmausbot.android.ui
 
-import android.annotation.SuppressLint
-import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
-import android.content.ServiceConnection
-import android.graphics.Bitmap
-import android.os.Build
 import android.os.Bundle
-import android.os.IBinder
-import android.view.KeyEvent
-import android.view.View
-import android.view.inputmethod.EditorInfo
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.ContextCompat
-import androidx.webkit.WebViewAssetLoader
-import com.openmausbot.android.OpenMausApp
-import com.openmausbot.android.R
-import com.openmausbot.android.bridge.OpenMausJsBridge
-import com.openmausbot.android.databinding.ActivityMainBinding
-import com.openmausbot.android.shell.LocalShellHttpServer
-import com.openmausbot.android.shell.PtyNative
-import com.openmausbot.android.shell.PtySession
+import com.openmausbot.android.ai.AgentRunner
+import com.openmausbot.android.data.AgentProfile
+import com.openmausbot.android.data.ChatThread
+import com.openmausbot.android.data.MausDatabase
+import com.openmausbot.android.data.ShellMode
+import com.openmausbot.android.shell.NativeShellExecutor
 import com.openmausbot.android.shell.ShellService
+import com.openmausbot.android.shell.TermuxBootstrapManager
+import com.openmausbot.android.terminal.TerminalController
+import com.openmausbot.android.ui.screens.AgentsScreen
+import com.openmausbot.android.ui.screens.ChatScreen
+import com.openmausbot.android.ui.screens.SettingsScreen
+import com.openmausbot.android.ui.screens.TerminalScreen
+import com.openmausbot.android.ui.theme.OpenMausBotTheme
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import java.util.UUID
 
-class MainActivity : AppCompatActivity(), PtySession.Listener {
+private enum class MainTab(val label: String, val icon: ImageVector) {
+    AGENTS("Agents", Icons.Default.Groups),
+    CHAT("Chat", Icons.Default.Chat),
+    TERMINAL("Terminal", Icons.Default.Terminal),
+    SETTINGS("Cài đặt", Icons.Default.Settings)
+}
 
-    private lateinit var binding: ActivityMainBinding
-    private lateinit var assetLoader: WebViewAssetLoader
+class MainActivity : ComponentActivity() {
 
-    private var shellService: ShellService? = null
-    private var serviceBound = false
-    private var activeSession: PtySession? = null
-
-    private val serviceConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-            val svc = (binder as? ShellService.LocalBinder)?.getService() ?: return
-            shellService = svc
-            serviceBound = true
-            svc.onBootstrapStatusChanged = { msg, _ ->
-                runOnUiThread {
-                    binding.txtBootstrapLog.text = msg
-                    refreshBridgeStatus()
-                }
-            }
-            attachSession(svc.getOrCreateDefaultSession())
-            binding.switchAiShell.isChecked = svc.shellExecutor.aiShellEnabled
-            refreshBridgeStatus()
-        }
-
-        override fun onServiceDisconnected(name: ComponentName?) {
-            serviceBound = false
-            shellService = null
-        }
-    }
+    private lateinit var db: MausDatabase
+    private lateinit var bootstrap: TermuxBootstrapManager
+    private lateinit var shellExecutor: NativeShellExecutor
+    private lateinit var terminalController: TerminalController
+    private lateinit var agentRunner: AgentRunner
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
 
-        assetLoader = WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
-            .build()
+        db = MausDatabase.getInstance(applicationContext)
+        bootstrap = TermuxBootstrapManager(applicationContext).apply { ensureBaseDirs() }
+        shellExecutor = NativeShellExecutor(bootstrap)
+        terminalController = TerminalController(bootstrap)
+        agentRunner = AgentRunner(db = db, shell = shellExecutor)
 
-        setupWebView()
-        setupTerminalUi()
-        setupSettingsUi()
-        setupBottomNav()
-        setupBackNavigation()
-        startAndBindShellService()
+        // Keep foreground shell service alive for PTY & background tasks
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, ShellService::class.java))
+        } catch (_: Throwable) {
+        }
+
+        setContent {
+            OpenMausBotTheme(darkTheme = true) {
+                OpenMausBotApp(
+                    db = db,
+                    terminalController = terminalController,
+                    agentRunner = agentRunner
+                )
+            }
+        }
     }
 
     override fun onDestroy() {
-        activeSession?.removeListener(this)
-        if (serviceBound) {
-            unbindService(serviceConnection)
-            serviceBound = false
-        }
-        binding.webView.destroy()
+        terminalController.dispose()
         super.onDestroy()
     }
+}
 
-    private fun startAndBindShellService() {
-        val intent = Intent(this, ShellService::class.java)
-        ContextCompat.startForegroundService(this, intent)
-        bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+@Composable
+fun OpenMausBotApp(
+    db: MausDatabase,
+    terminalController: TerminalController,
+    agentRunner: AgentRunner
+) {
+    val scope = rememberCoroutineScope()
+    val dataVersion by db.dataVersion.collectAsState()
+    val streamingState by agentRunner.streamingState.collectAsState()
+    val pendingApproval by agentRunner.pendingApproval.collectAsState()
+
+    var selectedTabIndex by remember { mutableIntStateOf(0) }
+    var activeThreadId by remember { mutableStateOf<String?>(null) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
+
+    val providers = remember(dataVersion) { db.getProviders() }
+    val agents = remember(dataVersion) { db.getAgents() }
+    val threads = remember(dataVersion) { db.getThreads() }
+
+    LaunchedEffect(threads) {
+        if (activeThreadId == null && threads.isNotEmpty()) {
+            activeThreadId = threads.first().id
+        }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun setupWebView() {
-        val wv = binding.webView
-        wv.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            databaseEnabled = true
-            allowFileAccess = true
-            allowContentAccess = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            mediaPlaybackRequiresUserGesture = false
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            userAgentString = "$userAgentString OpenMausBotAndroid/1.0"
-        }
+    val activeThread = remember(threads, activeThreadId) {
+        threads.firstOrNull { it.id == activeThreadId }
+    }
+    val activeMessages = remember(dataVersion, activeThreadId) {
+        activeThreadId?.let { db.getMessages(it) } ?: emptyList()
+    }
 
-        val jsBridge = OpenMausJsBridge(
-            context = this,
-            webView = wv,
-            serviceProvider = { shellService },
-            onOpenTerminal = { cmd ->
-                binding.bottomNav.selectedItemId = R.id.nav_terminal
-                if (!cmd.isNullOrBlank()) {
-                    activeSession?.write(if (cmd.endsWith("\n")) cmd else "$cmd\n")
+    val defaultShellMode = remember(dataVersion) {
+        runCatching { ShellMode.valueOf(db.getSetting("default_shell_mode", ShellMode.ASK.name)) }
+            .getOrDefault(ShellMode.ASK)
+    }
+
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                MainTab.entries.forEachIndexed { idx, tab ->
+                    NavigationBarItem(
+                        selected = selectedTabIndex == idx,
+                        onClick = { selectedTabIndex = idx },
+                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) }
+                    )
                 }
             }
-        )
-        wv.addJavascriptInterface(jsBridge, OpenMausJsBridge.JS_OBJECT_NAME)
-
-        wv.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(
-                view: WebView?,
-                request: WebResourceRequest
-            ): WebResourceResponse? {
-                return assetLoader.shouldInterceptRequest(request.url)
-            }
-
-            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                binding.webProgress.visibility = View.VISIBLE
-                view?.evaluateJavascript(OpenMausJsBridge.POLYFILL_JS, null)
-            }
-
-            override fun onPageFinished(view: WebView?, url: String?) {
-                binding.webProgress.visibility = View.GONE
-                view?.evaluateJavascript(OpenMausJsBridge.POLYFILL_JS, null)
-            }
         }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            when (MainTab.entries[selectedTabIndex]) {
+                MainTab.AGENTS -> {
+                    AgentsScreen(
+                        agents = agents,
+                        threads = threads,
+                        providers = providers,
+                        onOpenThread = { thread ->
+                            activeThreadId = thread.id
+                            selectedTabIndex = MainTab.CHAT.ordinal
+                        },
+                        onStartDirectChat = { agent: AgentProfile ->
+                            val existing = threads.firstOrNull {
+                                !it.isGroup && it.agentIds.size == 1 && it.agentIds.first() == agent.id
+                            }
+                            val target = existing ?: ChatThread(
+                                id = "thread_${UUID.randomUUID().toString().take(8)}",
+                                title = agent.name,
+                                isGroup = false,
+                                agentIds = listOf(agent.id),
+                                updatedAt = System.currentTimeMillis()
+                            ).also { db.upsertThread(it) }
+                            activeThreadId = target.id
+                            selectedTabIndex = MainTab.CHAT.ordinal
+                        },
+                        onSaveAgent = { db.upsertAgent(it) },
+                        onDeleteAgent = { db.deleteAgent(it) },
+                        onCreateGroupRoom = { title, ids ->
+                            val room = ChatThread(
+                                id = "room_${UUID.randomUUID().toString().take(8)}",
+                                title = title,
+                                isGroup = true,
+                                agentIds = ids,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                            db.upsertThread(room)
+                            activeThreadId = room.id
+                            selectedTabIndex = MainTab.CHAT.ordinal
+                        },
+                        onDeleteThread = { id ->
+                            db.deleteThread(id)
+                            if (activeThreadId == id) activeThreadId = null
+                        }
+                    )
+                }
 
-        wv.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                binding.webProgress.progress = newProgress
-            }
-        }
+                MainTab.CHAT -> {
+                    ChatScreen(
+                        thread = activeThread,
+                        messages = activeMessages,
+                        streaming = streamingState,
+                        pendingApproval = pendingApproval,
+                        onSendMessage = { text ->
+                            val tid = activeThread?.id ?: return@ChatScreen
+                            activeJob?.cancel()
+                            activeJob = scope.launch {
+                                runCatching {
+                                    agentRunner.runUserTurn(threadId = tid, userText = text)
+                                }
+                            }
+                        },
+                        onStopGeneration = {
+                            activeJob?.cancel()
+                            activeJob = null
+                        },
+                        onApproveShell = {
+                            pendingApproval?.let { agentRunner.resolveApproval(it.id, true) }
+                        },
+                        onDenyShell = {
+                            pendingApproval?.let { agentRunner.resolveApproval(it.id, false) }
+                        },
+                        onClearMessages = {
+                            activeThread?.id?.let { db.deleteMessagesForThread(it) }
+                        },
+                        onOpenTerminal = {
+                            selectedTabIndex = MainTab.TERMINAL.ordinal
+                        },
+                        onBackToAgents = {
+                            selectedTabIndex = MainTab.AGENTS.ordinal
+                        }
+                    )
+                }
 
-        val prefs = getSharedPreferences(OpenMausApp.PREFS_NAME, Context.MODE_PRIVATE)
-        val initialUrl = prefs.getString(OpenMausApp.KEY_SERVER_URL, OpenMausApp.BUNDLED_ASSET_URL)
-            ?: OpenMausApp.BUNDLED_ASSET_URL
-        binding.edtServerUrl.setText(initialUrl)
-        wv.loadUrl(initialUrl)
-    }
+                MainTab.TERMINAL -> {
+                    TerminalScreen(controller = terminalController)
+                }
 
-    private fun setupTerminalUi() {
-        val extraKeys = listOf(
-            "ESC" to "\u001B",
-            "TAB" to "\t",
-            "CTRL+C" to "\u0003",
-            "CTRL+D" to "\u0004",
-            "↑" to "\u001B[A",
-            "↓" to "\u001B[B",
-            "←" to "\u001B[D",
-            "→" to "\u001B[C",
-            "|" to "|",
-            "/" to "/",
-            "-" to "-",
-            "~" to "~"
-        )
-
-        val row = binding.extraKeysRow
-        extraKeys.forEach { (label, seq) ->
-            val btn = Button(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = label
-                textSize = 11.5f
-                minWidth = 0
-                minimumWidth = 0
-                setPadding(20, 4, 20, 4)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    88
-                ).apply { setMargins(4, 0, 4, 0) }
-                setOnClickListener {
-                    if (label == "CTRL+C") {
-                        activeSession?.sendSigInt()
-                    } else {
-                        activeSession?.write(seq)
-                    }
+                MainTab.SETTINGS -> {
+                    SettingsScreen(
+                        providers = providers,
+                        defaultShellMode = defaultShellMode,
+                        terminalController = terminalController,
+                        onSaveProvider = { db.upsertProvider(it) },
+                        onChangeDefaultShellMode = { mode ->
+                            db.setSetting("default_shell_mode", mode.name)
+                            agents.forEach { a ->
+                                db.upsertAgent(a.copy(shellMode = mode))
+                            }
+                        }
+                    )
                 }
             }
-            row.addView(btn)
         }
-
-        val sendCommand = {
-            val cmd = binding.edtCommand.text?.toString() ?: ""
-            activeSession?.write("$cmd\n")
-            binding.edtCommand.text?.clear()
-        }
-
-        binding.btnRunCmd.setOnClickListener { sendCommand() }
-        binding.edtCommand.setOnEditorActionListener { _, actionId, event ->
-            if (actionId == EditorInfo.IME_ACTION_SEND ||
-                (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
-            ) {
-                sendCommand()
-                true
-            } else {
-                false
-            }
-        }
-
-        binding.btnNewSession.setOnClickListener {
-            val svc = shellService ?: return@setOnClickListener
-            val created = svc.createSession()
-            attachSession(created)
-            Toast.makeText(this, "Opened ${created.title}", Toast.LENGTH_SHORT).show()
-        }
-
-        binding.btnClearTerm.setOnClickListener {
-            activeSession?.clearTranscript()
-            binding.txtTerminalOutput.text = ""
-        }
-    }
-
-    private fun attachSession(session: PtySession) {
-        activeSession?.removeListener(this)
-        activeSession = session
-        session.addListener(this)
-        runOnUiThread {
-            val mode = if (PtyNative.isLoaded) "PTY" else "Pipe"
-            binding.txtSessionTitle.text = "${session.title} ($mode, pid=${session.pid})"
-            binding.txtTerminalOutput.text = AnsiStripper.clean(session.getTranscript())
-            scrollTerminalToBottom()
-        }
-    }
-
-    private fun scrollTerminalToBottom() {
-        binding.termScrollView.post {
-            binding.termScrollView.fullScroll(View.FOCUS_DOWN)
-        }
-    }
-
-    override fun onOutput(sessionId: String, chunk: String) {
-        if (activeSession?.id != sessionId) return
-        val full = AnsiStripper.clean(activeSession?.getTranscript() ?: "")
-        runOnUiThread {
-            binding.txtTerminalOutput.text = full
-            scrollTerminalToBottom()
-        }
-    }
-
-    override fun onExit(sessionId: String, exitCode: Int) {
-        if (activeSession?.id != sessionId) return
-        runOnUiThread {
-            binding.txtTerminalOutput.append("\n[Process exited with code $exitCode]\n")
-            scrollTerminalToBottom()
-        }
-    }
-
-    private fun setupSettingsUi() {
-        binding.btnSaveUrl.setOnClickListener {
-            val url = binding.edtServerUrl.text?.toString()?.trim().orEmpty()
-            if (url.isBlank()) return@setOnClickListener
-            getSharedPreferences(OpenMausApp.PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putString(OpenMausApp.KEY_SERVER_URL, url)
-                .apply()
-            binding.webView.loadUrl(url)
-            binding.bottomNav.selectedItemId = R.id.nav_web
-        }
-
-        binding.btnUseBundled.setOnClickListener {
-            binding.edtServerUrl.setText(OpenMausApp.BUNDLED_ASSET_URL)
-            getSharedPreferences(OpenMausApp.PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putString(OpenMausApp.KEY_SERVER_URL, OpenMausApp.BUNDLED_ASSET_URL)
-                .apply()
-            binding.webView.loadUrl(OpenMausApp.BUNDLED_ASSET_URL)
-            binding.bottomNav.selectedItemId = R.id.nav_web
-        }
-
-        binding.switchAiShell.setOnCheckedChangeListener { _, isChecked ->
-            shellService?.setAiShellEnabled(isChecked)
-            refreshBridgeStatus()
-        }
-
-        binding.btnInstallBootstrap.setOnClickListener {
-            val svc = shellService
-            if (svc == null) {
-                Toast.makeText(this, "ShellService chưa sẵn sàng", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val started = svc.triggerBootstrapInstall()
-            if (!started) {
-                Toast.makeText(this, "Bootstrap đang tải rồi...", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private fun refreshBridgeStatus() {
-        val svc = shellService ?: return
-        val info = buildString {
-            appendLine("Package ID : $packageName (Android ${Build.VERSION.RELEASE})")
-            appendLine("HTTP Bridge: http://127.0.0.1:${LocalShellHttpServer.DEFAULT_PORT}/v1/shell/*")
-            appendLine("Native PTY : ${if (PtyNative.isLoaded) "Active (/dev/ptmx)" else "Fallback"}")
-            appendLine("Bootstrap  : ${if (svc.bootstrap.isBootstrapInstalled()) "Installed" else "Not installed (using /system/bin/sh)"}")
-            appendLine("Node.js    : ${if (svc.bootstrap.isNodeInstalled()) "Installed" else "Not installed (run: pkg install nodejs)"}")
-            appendLine("AI Shell   : ${if (svc.shellExecutor.aiShellEnabled) "ENABLED" else "DISABLED"}")
-            appendLine("PREFIX     : ${svc.bootstrap.prefixDir.absolutePath}")
-            appendLine("WORKSPACE  : ${svc.bootstrap.workspaceDir.absolutePath}")
-        }
-        binding.txtBridgeStatus.text = info
-    }
-
-    private fun setupBottomNav() {
-        binding.bottomNav.setOnItemSelectedListener { item ->
-            binding.panelWeb.visibility = if (item.itemId == R.id.nav_web) View.VISIBLE else View.GONE
-            binding.panelTerminal.visibility = if (item.itemId == R.id.nav_terminal) View.VISIBLE else View.GONE
-            binding.panelSettings.visibility = if (item.itemId == R.id.nav_settings) View.VISIBLE else View.GONE
-            if (item.itemId == R.id.nav_settings) {
-                refreshBridgeStatus()
-            }
-            true
-        }
-    }
-
-    private fun setupBackNavigation() {
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (binding.panelWeb.visibility == View.VISIBLE && binding.webView.canGoBack()) {
-                    binding.webView.goBack()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                }
-            }
-        })
     }
 }

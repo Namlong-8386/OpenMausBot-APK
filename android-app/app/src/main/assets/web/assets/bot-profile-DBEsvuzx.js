@@ -1,1 +1,0 @@
-const o={name:100,title:200,description:4e3,soul:24e3};function r(n){for(let t=0;t<n.length;t+=1){const e=n.charCodeAt(t);if(e<32||e>=127&&e<=159||e===8232||e===8233)return!1}return!0}export{o as B,r as f};

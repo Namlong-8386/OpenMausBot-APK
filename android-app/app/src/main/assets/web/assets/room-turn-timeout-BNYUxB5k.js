@@ -1,1 +1,0 @@
-const _=1,e=1440,t="Enter a whole number from 1 to 1,440.";function o(M){const T=M.trim();if(!/^\d+$/.test(T))return{ok:!1,error:t};const r=Number(T);return r<1||r>1440?{ok:!1,error:t}:{ok:!0,minutes:r}}export{e as M,_ as a,o as p};

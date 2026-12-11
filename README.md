@@ -1,90 +1,71 @@
-# OpenMausBot Android (APK + AI Shell/Terminal)
+# OpenMausBot Native Android (v2.0.0)
 
-Phiên bản Android đóng gói **OpenMausBot** thành ứng dụng `.apk` chạy trực tiếp trên điện thoại, tích hợp **Terminal & môi trường Shell thực thụ** (tham khảo kiến trúc `termux-terminal-emulator` / PTY từ [AntiGem](https://github.com/antigem/antigem)) để cả **người dùng** và **các AI Agent trong OpenMausBot** đều có thể thực thi lệnh shell ngay trên Android.
+Ứng dụng **Android native 100%** được viết hoàn toàn bằng **Kotlin + Jetpack Compose (Material 3) + SQLite + OkHttp SSE + Terminal PTY/Termux native** — **không WebView, không cần Node server hay máy tính đi kèm**. Cài file `.apk` lên điện thoại Android, nhập API key là có thể chạy đội nhóm AI Agent và cho AI thực thi lệnh shell trực tiếp trên thiết bị.
 
 ---
 
-## 1. Tính năng chính
+## 1. Tính năng nổi bật (v2.0.0 Native)
 
-- **Giao diện OpenMausBot trên Mobile (WebView):** Chạy mượt giao diện web của OpenMausBot với hỗ trợ kết nối **Server cục bộ (Local Node/Termux)** hoặc **Server OpenMausBot từ xa (Remote/LAN)**.
-- **Terminal PTY tích hợp kiểu AntiGem:** Cửa sổ dòng lệnh thực thụ trên Android, hỗ trợ chạy lệnh Linux/Shell, cài gói công cụ và theo dõi trực tiếp đầu ra.
-- **AI Shell Bridge an toàn:** Cầu nối HTTP/JS nội bộ (`127.0.0.1` + token theo phiên) cho phép các AI Agent trong OpenMausBot gọi trực tiếp shell trên thiết bị Android mà không mở cổng ra mạng ngoài.
-- **Chạy nền ổn định:** Sử dụng `ForegroundService` (`specialUse`/`dataSync`) và `WakeLock` để giữ phiên Terminal và tiến trình AI không bị Android ngắt khi thu nhỏ ứng dụng.
+- **100% Native Jetpack Compose (Material 3):** Giao diện mượt mà, nhẹ (~8–12 MB), hỗ trợ Dark/Light theme với 4 màn hình chính: **Agents**, **Chat**, **Terminal**, **Settings**.
+- **Đa AI Agent & Phòng chat nhóm:** Tạo nhiều trợ lý với vai trò, system prompt, model và quyền shell riêng; hỗ trợ chat 1:1 lẫn phòng chat nhiều AI phối hợp, lưu trữ cục bộ bằng **SQLite**.
+- **Gọi thẳng LLM API (SSE Streaming):** Hỗ trợ trực tiếp **Grok (xAI)**, **OpenAI**, **Anthropic (Claude)**, **DeepSeek**, **OpenRouter**, **Ollama** và endpoint tương thích OpenAI tùy chỉnh.
+- **Terminal PTY & Termux Bootstrap kiểu AntiGem (không cần root/proot):**
+  - Đặt `applicationId = ai.mausbot` (đúng 10 ký tự) + `targetSdk = 28` để tự tải Termux bootstrap và vá trực tiếp từng byte `com.termux` → `ai.mausbot`, chạy thẳng các ELF binary (`bash`, `git`, `python`, `node`...) tốc độ native.
+  - Bộ mô phỏng **ANSI/VT100 có màu**, đa tab PTY, thư viện native `libopenmaus_pty.so` (`arm64-v8a`, `armeabi-v7a`, `x86_64`) và thanh phím tắt `ESC`, `TAB`, `CTRL`, `ALT`, `↑`, `↓`, `←`, `→`.
+- **AI Shell Execution in-process + Thẻ duyệt lệnh:** AI gọi thẳng `NativeShellExecutor` ngay trong tiến trình app (không cần HTTP server trung gian), hiển thị thẻ **Duyệt / Từ chối** lệnh cùng `stdout/stderr` trực tiếp trong khung chat (hoặc bật chế độ `AUTO` / `OFF` tùy từng Agent).
 
 ---
 
 ## 2. Yêu cầu hệ thống
 
-- Thiết bị Android **9.0 (API 28)** trở lên (khuyến nghị Android 11–15, kiến trúc `arm64-v8a`).
-- Bộ nhớ trống tối thiểu **500 MB** (nếu cài thêm môi trường Node.js / gói Termux).
+- Điện thoại Android **7.0 (API 24)** trở lên (khuyến nghị Android 10–15, hỗ trợ `arm64-v8a`, `armeabi-v7a`, `x86_64`).
+- Dung lượng trống ~50 MB cho app (và ~300–500 MB nếu tải thêm gói Termux Bootstrap).
 
 ---
 
-## 3. Hướng dẫn cài đặt APK
+## 3. Hướng dẫn cài đặt & sử dụng nhanh
 
-1. Tải file `OpenMausBot-v*-release.apk` mới nhất từ mục **Releases** của kho GitHub này (hoặc từ tab **Actions → Artifacts**).
-2. Mở file `.apk` trên điện thoại. Nếu Android hỏi quyền cài ứng dụng từ nguồn ngoài, chọn **Cài đặt → Cho phép từ nguồn này**.
-3. Sau khi mở app lần đầu, cấp các quyền cần thiết để Terminal & AI Shell chạy trơn tru:
-   - **Thông báo (Notifications):** Để hiển thị thanh trạng thái dịch vụ chạy nền.
-   - **Truy cập tất cả tệp (All Files Access):** Để AI và Terminal đọc/ghi mã nguồn trong bộ nhớ máy (`/sdcard`).
-   - **Bỏ qua tối ưu hóa pin (Ignore Battery Optimizations):** Tránh bị hệ điều hành tắt đột ngột khi AI đang chạy lệnh dài.
-
----
-
-## 4. Hướng dẫn sử dụng nhanh
-
-1. **Tab OpenMausBot:**
-   - Chọn chế độ **Local** (dùng server nội bộ trên máy) hoặc nhập địa chỉ **Remote Server** (ví dụ `http://192.168.1.x:3000`) để kết nối OpenMausBot sẵn có.
-   - Khi chat với AI Agent, yêu cầu AI chạy lệnh shell (ví dụ kiểm tra hệ thống, thao tác file, chạy script) — lệnh sẽ đi qua **AI Shell Bridge** vào môi trường shell trên máy.
-2. **Tab Terminal:**
-   - Dùng trực tiếp như một terminal Linux trên điện thoại để gõ lệnh, kiểm tra thư mục làm việc hoặc xem log server.
+1. Tải file `OpenMausBot-v2.0.0-release.apk` từ trang **Releases** của kho GitHub này.
+2. Cài đặt file `.apk` trên máy Android (bật *Cho phép cài từ nguồn này* nếu được hỏi).
+3. Mở app và vào tab **Settings**:
+   - Chọn nhà cung cấp AI (Grok, OpenAI, Anthropic, DeepSeek, OpenRouter, Ollama...) và nhập **API Key**.
+   - Chọn chế độ duyệt lệnh Shell mặc định (`ASK` – hỏi trước khi chạy, `AUTO` – tự chạy, hoặc `OFF`).
+4. Vào tab **Terminal**:
+   - Dùng ngay shell hệ thống hoặc bấm nút **Cài Termux Bootstrap** (1 chạm) để có đủ môi trường Linux (`bash`, `pkg`, `git`, `python`, `nodejs`...).
+5. Vào tab **Agents → Chat**:
+   - Chọn một Agent hoặc phòng chat nhóm sẵn có, nhắn yêu cầu cần chạy lệnh/xử lý file và bấm **Duyệt** ngay trên thẻ lệnh trong khung chat.
 
 ---
 
-## 5. Quyền Android & Bảo mật
+## 4. Quyền Android & Bảo mật
 
 | Quyền | Mục đích |
 |---|---|
-| `INTERNET`, `ACCESS_NETWORK_STATE` | Kết nối API AI, server OpenMausBot cục bộ/từ xa và tải gói terminal. |
-| `MANAGE_EXTERNAL_STORAGE` / Storage | Đọc/ghi workspace và tệp dự án trên bộ nhớ máy. |
-| `FOREGROUND_SERVICE` (`specialUse`, `dataSync`), `WAKE_LOCK`, `POST_NOTIFICATIONS` | Giữ Terminal PTY và AI Shell Bridge hoạt động ổn định dưới nền. |
-| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Ngăn Android đóng tiến trình shell khi tắt màn hình. |
-| `${applicationId}.permission.RUN_COMMAND` (`signature`) | Khóa nội bộ: chỉ chính ứng dụng OpenMausBot mới được gọi `ShellService`. |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | Gọi thẳng API LLM và tải gói Termux bootstrap. |
+| `FOREGROUND_SERVICE` (`specialUse`), `WAKE_LOCK`, `POST_NOTIFICATIONS` | Giữ các phiên Terminal PTY và tác vụ AI chạy nền ổn định. |
+| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Tránh bị Android đóng đột ngột khi AI đang chạy lệnh dài. |
+| `READ/WRITE_EXTERNAL_STORAGE` (Android ≤ 12) | Truy cập tệp trong bộ nhớ máy khi cần. |
+| `${applicationId}.permission.RUN_COMMAND` (`signature`) | Khóa nội bộ: ngăn ứng dụng bên ngoài gọi vào dịch vụ shell. |
 
-- **Lưu ý bảo mật:** Bridge nội bộ chỉ lắng nghe trên `127.0.0.1` kèm token bảo vệ. Hãy cẩn trọng khi cấp quyền chạy lệnh shell tự động cho AI trên dữ liệu quan trọng.
+- `android:allowBackup="false"` được bật mặc định để không sao lưu API key hay dữ liệu phiên chat lên đám mây ngoài ý muốn.
 
 ---
 
-## 6. Hướng dẫn tự Build APK (dành cho nhà phát triển)
+## 5. Hướng dẫn tự Build APK
 
-### Yêu cầu môi trường build
+### Yêu cầu
 - **JDK 21** (hoặc JDK 17)
-- **Android SDK** (Platform 34/36 + Build-Tools 34.0.0 / 35.0.0)
-- **Node.js 24+** & **pnpm** (nếu muốn build lại web frontend OpenMausBot)
+- **Android SDK** (`platforms;android-34`, `build-tools;34.0.0` hoặc `35.0.0`)
 
-### Build bằng script có sẵn
-
+### Build cục bộ
 ```bash
-# Build bản Release (tự động zipalign + ký bằng apksigner + tạo SHA256SUMS.txt)
+# Build bản Release đã zipalign & ký APK v1/v2/v3
 ./build_apk.sh --release
-
-# Build lại cả web frontend OpenMausBot rồi đóng gói APK
-./build_apk.sh --release --build-web
 
 # Build bản Debug
 ./build_apk.sh --debug
 ```
+File `.apk` và `SHA256SUMS.txt` xuất ra tại thư mục `dist/`.
 
-File APK thành phẩm và mã kiểm tra `SHA256SUMS.txt` sẽ nằm trong thư mục `dist/`.
-
-### Tự động build trên GitHub Actions
-
-Workflow tại `.github/workflows/build-apk.yml` sẽ tự động build APK khi push lên nhánh `main` hoặc khi chạy tay bằng **Run workflow**. Khi tạo tag dạng `v1.0.0`, GitHub Actions sẽ tự động tạo **GitHub Release** đính kèm file `.apk` và `SHA256SUMS.txt`.
-
-Để ký bản Release bằng keystore riêng của bạn trên GitHub Actions, thêm các Secrets sau trong **Settings → Secrets and variables → Actions**:
-- `RELEASE_KEYSTORE_BASE64`: Nội dung file `.jks` mã hóa base64 (`base64 -w 0 openmausbot-release.jks`)
-- `RELEASE_KEYSTORE_PASS`: Mật khẩu keystore
-- `RELEASE_KEY_ALIAS`: Tên alias (ví dụ `openmausbot`)
-- `RELEASE_KEY_PASS`: Mật khẩu key
-
-*(Nếu chưa cấu hình Secrets, workflow sẽ tự động tạo keystore phát triển tạm thời để quá trình build vẫn hoàn tất.)*
+### Tự động build qua GitHub Actions
+Workflow `.github/workflows/build-apk.yml` tự động build APK khi push lên `main` và tự tạo **GitHub Release** khi push tag `v*`. Để ký bằng keystore riêng trên CI, thêm các GitHub Secrets: `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASS`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASS`.
